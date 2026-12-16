@@ -23,9 +23,14 @@ export const appointmentSchema = z.strictObject({
   status: z.enum(['booked', 'completed', 'cancelled']),
   price: money,
   type: z.string(),
-  paymentStatus: z.enum(['unpaid', 'paid', 'refunded']).optional(),
+  paymentStatus: z.enum(['unpaid', 'paid', 'partially_refunded', 'refunded']).optional(),
   payment: payment.nullable().optional(),
+  refunded: money.optional(), // total refunded to the client so far
   cancelledBy: z.enum(['client', 'pro', 'admin']).optional(),
+  cancelledAt: isoDateTime.optional(),
+  cancelReason: z.string().optional(),
+  completedAt: isoDateTime.optional(),
+  rescheduledFrom: z.strictObject({ date: dateKey, time }).optional(), // last previous slot
   reviewed: z.boolean().optional(),
 });
 
@@ -39,7 +44,9 @@ export const reviewSchema = z.strictObject({
   anonymous: z.boolean(),
   reply: z.string().optional(),
   replyAt: isoDateTime.optional(),
+  replyEditedBy: ref.optional(), // set when an admin edited the therapist's reply
   hidden: z.boolean().optional(),
+  hiddenReason: z.string().optional(),
 });
 
 // Clinical records: sensitive. Admin access is restricted in later phases.

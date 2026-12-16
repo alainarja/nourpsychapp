@@ -27,6 +27,12 @@ export async function ensureIndexes(db: Db) {
     db.collection('adminSessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }), // MongoDB deletes expired sessions
     db.collection('setupTokens').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection('setupTokens').createIndex({ userId: 1 }),
+    db.collection('refunds').createIndex({ targetId: 1 }),
+    // One open refund request per payment.
+    db.collection('refundRequests').createIndex({ targetId: 1 }, { unique: true, partialFilterExpression: { status: 'open' } }),
+    db.collection('refundRequests').createIndex({ status: 1, createdAt: -1 }),
+    db.collection('reports').createIndex({ status: 1, createdAt: -1 }),
+    db.collection('payouts').createIndex({ proId: 1, status: 1 }),
     // Kept 90 days.
     db.collection('emailLog').createIndex({ at: 1 }, { expireAfterSeconds: 90 * 86400 }),
     db.collection('auditLog').createIndex({ at: -1 }),

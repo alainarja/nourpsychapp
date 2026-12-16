@@ -35,7 +35,35 @@ export const orderSchema = z.strictObject({
   sellerId: ref,
   price: money,
   payment: z.record(z.string(), z.unknown()).nullable().optional(),
-  status: z.enum(['paid', 'refunded']).optional(),
+  status: z.enum(['paid', 'partially_refunded', 'refunded']).optional(),
+  refunded: money.optional(), // total refunded so far
+});
+
+// Money given back to a client. One record per refund (a payment can be refunded in parts).
+// Until a payment provider is connected, this records the decision; the transfer is done by hand.
+export const refundSchema = z.strictObject({
+  ...base,
+  kind: z.enum(['session', 'order']),
+  targetId: ref, // appointment or order id
+  userId: ref, // who gets the money
+  amount: money.refine((n) => n > 0, 'Must be more than 0'),
+  reason: z.string().min(1),
+  requestId: ref.optional(),
+  createdBy: ref,
+});
+
+// A client asking for their money back (from the app, Phase 5). The admin approves (full or part) or declines.
+export const refundRequestSchema = z.strictObject({
+  ...base,
+  kind: z.enum(['session', 'order']),
+  targetId: ref,
+  userId: ref,
+  reason: z.string().min(1),
+  status: z.enum(['open', 'approved', 'declined']),
+  decidedBy: ref.optional(),
+  decidedAt: isoDateTime.optional(),
+  decisionNote: z.string().optional(),
+  refundId: ref.optional(),
 });
 
 export const paymentMethodSchema = z.strictObject({
@@ -55,4 +83,8 @@ export const payoutSchema = z.strictObject({
   amount: money,
   status: z.enum(['processing', 'paid', 'failed']),
   paidAt: isoDateTime.optional(),
+  reference: z.string().optional(), // bank transfer reference
+  failureReason: z.string().optional(),
+  ibanLast4: z.string().optional(), // account it was sent to (snapshot)
+  createdBy: ref.optional(),
 });

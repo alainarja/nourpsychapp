@@ -34,4 +34,28 @@ export const reportSchema = z.strictObject({
   resolvedBy: ref.optional(),
   resolvedAt: isoDateTime.optional(),
   resolution: z.string().optional(),
+  actionTaken: z.enum(['none', 'review_hidden', 'user_suspended', 'product_hidden', 'message_removed']).optional(),
+});
+
+// A notification sent by an admin to many people at once (history of what was sent to whom).
+export const AUDIENCES = ['all', 'client', 'pro', 'org', 'organization', 'user'] as const;
+export const broadcastSchema = z.strictObject({
+  ...base,
+  audience: z.enum(AUDIENCES), // role, every member of one organization, or one user
+  targetId: ref.optional(), // organization or user id
+  title: z.string().trim().min(1).max(80),
+  body: z.string().trim().min(1).max(500),
+  link: z.string().nullable(),
+  email: z.boolean(), // also sent by email
+  recipients: z.number().int().min(0),
+  createdBy: ref,
+});
+
+// Reusable texts for broadcasts and one-off notifications.
+export const messageTemplateSchema = z.strictObject({
+  ...base,
+  name: z.string().trim().min(1),
+  title: z.string().trim().min(1).max(80),
+  body: z.string().trim().min(1).max(500).meta({ 'x-widget': 'textarea' }),
+  link: z.string().optional(),
 });

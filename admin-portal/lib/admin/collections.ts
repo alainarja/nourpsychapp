@@ -52,6 +52,7 @@ export const COLLECTION_CONFIG: Record<CollectionName, CollectionConfig> = {
   },
   appointments: {
     label: 'Appointments', singular: 'Appointment', group: 'Care', titleField: 'date',
+    managedAt: { href: '/appointments', label: 'Appointments' },
     description: 'Booked, completed and cancelled sessions.',
     columns: [
       { key: 'date', label: 'Date' }, { key: 'time', label: 'Time' }, { key: 'proId', label: 'Professional', format: 'ref' },
@@ -66,6 +67,7 @@ export const COLLECTION_CONFIG: Record<CollectionName, CollectionConfig> = {
   },
   reviews: {
     label: 'Reviews', singular: 'Review', group: 'Care', titleField: 'text',
+    managedAt: { href: '/reviews', label: 'Reviews' },
     description: 'Client reviews of professionals.',
     columns: [
       { key: 'proId', label: 'Professional', format: 'ref' }, { key: 'clientId', label: 'Client', format: 'ref' },
@@ -102,6 +104,7 @@ export const COLLECTION_CONFIG: Record<CollectionName, CollectionConfig> = {
   },
   orders: {
     label: 'Orders', singular: 'Order', group: 'Marketplace', titleField: 'id',
+    managedAt: { href: '/money', label: 'Payments' },
     description: 'Product purchases and workshop registrations.',
     columns: [
       { key: 'productId', label: 'Product', format: 'ref' }, { key: 'buyerId', label: 'Buyer', format: 'ref' },
@@ -120,6 +123,7 @@ export const COLLECTION_CONFIG: Record<CollectionName, CollectionConfig> = {
   },
   payouts: {
     label: 'Payouts', singular: 'Payout', group: 'Billing', titleField: 'id',
+    managedAt: { href: '/money/payouts', label: 'Payouts' },
     description: 'Payments to professionals.',
     columns: [
       { key: 'proId', label: 'Professional', format: 'ref' }, { key: 'amount', label: 'Amount', format: 'money' },
@@ -141,6 +145,7 @@ export const COLLECTION_CONFIG: Record<CollectionName, CollectionConfig> = {
   },
   reports: {
     label: 'Reports', singular: 'Report', group: 'Communication', titleField: 'reason',
+    managedAt: { href: '/reports', label: 'Reports' },
     description: 'Content reported for moderation.',
     columns: [
       { key: 'type', label: 'Type', format: 'badge' }, { key: 'targetId', label: 'Target' }, { key: 'reason', label: 'Reason' },
@@ -209,6 +214,28 @@ export const COLLECTION_CONFIG: Record<CollectionName, CollectionConfig> = {
     label: 'Settings', singular: 'Settings', group: 'Content', titleField: 'id',
     description: 'Fees, commission, default country, Mirror safety and matching vocabulary.',
     columns: [], search: [], managedAt: { href: '/settings', label: 'Settings' },
+  },
+  refunds: {
+    label: 'Refunds', singular: 'Refund', group: 'Billing', titleField: 'id',
+    description: 'Money given back to clients.', managedAt: { href: '/money', label: 'Payments' },
+    columns: [], search: [],
+  },
+  refundRequests: {
+    label: 'Refund requests', singular: 'Refund request', group: 'Billing', titleField: 'reason',
+    description: 'Clients asking for their money back.', managedAt: { href: '/money/refunds', label: 'Refund requests' },
+    columns: [], search: [],
+  },
+  broadcasts: {
+    label: 'Broadcasts', singular: 'Broadcast', group: 'Communication', titleField: 'title',
+    description: 'Notifications sent to many users at once.', managedAt: { href: '/notifications', label: 'Notifications' },
+    columns: [], search: [],
+  },
+  messageTemplates: {
+    label: 'Message templates', singular: 'Message template', group: 'Communication', titleField: 'name',
+    description: 'Reusable texts for notifications.',
+    columns: [{ key: 'name', label: 'Name' }, { key: 'title', label: 'Title' }, { key: 'createdAt', label: 'Created', format: 'date' }],
+    search: ['name', 'title', 'body'],
+    note: 'Pick one when sending a notification. {{name}} is replaced by the recipient’s first name.',
   },
 };
 

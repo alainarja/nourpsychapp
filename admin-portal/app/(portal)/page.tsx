@@ -20,8 +20,10 @@ async function Dashboard() {
   const totalUsers = s.users.client + s.users.pro + s.users.org + s.users.admin;
   const attention = [
     s.pendingVerification > 0 && { label: `${s.pendingVerification} professional${s.pendingVerification === 1 ? '' : 's'} waiting for approval`, href: '/therapists?status=pending' },
+    s.refundRequests > 0 && { label: `${s.refundRequests} refund request${s.refundRequests === 1 ? '' : 's'} to decide`, href: '/money/refunds' },
+    s.unclosed > 0 && { label: `${s.unclosed} past session${s.unclosed === 1 ? '' : 's'} still marked booked`, href: '/appointments?when=attention' },
     s.productsToReview > 0 && { label: `${s.productsToReview} marketplace product${s.productsToReview === 1 ? '' : 's'} waiting for review`, href: '/marketplace?status=pending' },
-    s.openReports > 0 && { label: `${s.openReports} open report${s.openReports === 1 ? '' : 's'} to moderate`, href: '/data/reports?status=open' },
+    s.openReports > 0 && { label: `${s.openReports} open report${s.openReports === 1 ? '' : 's'} to moderate`, href: '/reports' },
   ].filter(Boolean) as { label: string; href: string }[];
 
   return (
@@ -46,10 +48,10 @@ async function Dashboard() {
         <StatCard label="Therapists" value={s.users.pro} hint={s.unverifiedPros ? `${s.unverifiedPros} not approved` : 'All approved'} href="/therapists?status=all" />
         <StatCard label="Organizations" value={s.users.org} href="/organizations" />
         <StatCard label="Suspended accounts" value={s.suspended} hint={`of ${totalUsers} accounts`} />
-        <StatCard label="Upcoming sessions" value={s.upcoming} href="/data/appointments?status=booked" />
+        <StatCard label="Upcoming sessions" value={s.upcoming} href="/appointments" />
         <StatCard label="Sessions this month" value={s.monthSessions} hint="booked + completed" />
-        <StatCard label="Marketplace orders" value={s.orders} hint={`${money(s.revenue)} total`} href="/data/orders" />
-        <StatCard label="Open reports" value={s.openReports} href="/data/reports?status=open" />
+        <StatCard label="Marketplace orders" value={s.orders} hint={`${money(s.revenue)} total`} href="/money?kind=order" />
+        <StatCard label="Open reports" value={s.openReports} href="/reports" />
       </section>
 
       <div className="grid gap-6 lg:grid-cols-2">

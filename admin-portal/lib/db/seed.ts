@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from 'mongodb';
 import { CONTENT_DEFAULTS } from '../content/defaults';
+import { DEMO_EXTRAS } from './demo-extras';
 import { COLLECTIONS, isCollection, schemas } from '../schemas';
 import { hashPassword } from '../password';
 import { toMongo, type StoredDoc } from './mapping';
@@ -58,6 +59,15 @@ export async function loadSeedData(dir = SEED_DIR, today = new Date()) {
   ]);
   for (const [name, rows] of Object.entries(CONTENT_DEFAULTS)) {
     if (!sources.some(([n]) => n === name)) sources.push([name, async () => structuredClone(rows)]);
+  }
+  // Demo-only extras: appended to the app's file for that collection, or used alone.
+  for (const [name, rows] of Object.entries(DEMO_EXTRAS)) {
+    const i = sources.findIndex(([n]) => n === name);
+    if (i === -1) sources.push([name, async () => structuredClone(rows)]);
+    else {
+      const read = sources[i][1];
+      sources[i] = [name, async () => [...((await read()) as unknown[]), ...structuredClone(rows)]];
+    }
   }
 
   for (const [name, read] of sources) {

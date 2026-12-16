@@ -49,6 +49,23 @@ const EVENT_LABEL: Record<string, { label: string; tone: 'ok' | 'bad' | 'warn' |
   'product.unlisted': { label: 'Unlisted for changes', tone: 'bad' },
   'product.submitted': { label: 'Submitted for review', tone: 'warn' },
   'therapist.commission_changed': { label: 'Commission changed', tone: 'navy' },
+  'appointment.cancelled': { label: 'Session cancelled', tone: 'bad' },
+  'appointment.rescheduled': { label: 'Session moved', tone: 'navy' },
+  'appointment.completed': { label: 'Session completed', tone: 'ok' },
+  'refund.issued': { label: 'Refund', tone: 'bad' },
+  'refund_request.approved': { label: 'Refund approved', tone: 'ok' },
+  'refund_request.declined': { label: 'Refund declined', tone: 'bad' },
+  'payout.created': { label: 'Payout created', tone: 'warn' },
+  'payout.paid': { label: 'Payout paid', tone: 'ok' },
+  'payout.failed': { label: 'Payout failed', tone: 'bad' },
+  'review.hidden': { label: 'Review hidden', tone: 'bad' },
+  'review.restored': { label: 'Review shown', tone: 'ok' },
+  'review.reply_edited': { label: 'Reply edited', tone: 'navy' },
+  'review.reply_removed': { label: 'Reply removed', tone: 'bad' },
+  'report.resolved': { label: 'Report resolved', tone: 'ok' },
+  'report.dismissed': { label: 'Report dismissed', tone: 'neutral' },
+  'message.removed': { label: 'Message removed', tone: 'bad' },
+  'broadcast.sent': { label: 'Broadcast sent', tone: 'navy' },
 };
 
 const show = (v: unknown) => {

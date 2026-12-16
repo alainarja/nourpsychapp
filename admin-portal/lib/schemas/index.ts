@@ -3,8 +3,8 @@ import {
   appointmentSchema, assessmentSchema, chatSchema, clinicalProfileSchema, favoriteSchema, goalSchema,
   medicationSchema, medLogSchema, medReminderSchema, moodSchema, noteSchema, prescriptionSchema, reviewSchema,
 } from './care';
-import { orderSchema, paymentMethodSchema, payoutSchema, productSchema } from './commerce';
-import { messageSchema, notificationSchema, reportSchema } from './comms';
+import { orderSchema, paymentMethodSchema, payoutSchema, productSchema, refundRequestSchema, refundSchema } from './commerce';
+import { broadcastSchema, messageSchema, messageTemplateSchema, notificationSchema, reportSchema } from './comms';
 import {
   assessmentDefinitionSchema, consentDocumentSchema, crisisLineSchema, mirrorRuleSchema, noteTemplateSchema, promoCodeSchema, settingsSchema,
 } from './content';
@@ -42,6 +42,11 @@ export const schemas = {
   crisisLines: crisisLineSchema,
   promoCodes: promoCodeSchema,
   settings: settingsSchema,
+  // Operations (Phase 4)
+  refunds: refundSchema,
+  refundRequests: refundRequestSchema,
+  broadcasts: broadcastSchema,
+  messageTemplates: messageTemplateSchema,
 } as const;
 
 export type CollectionName = keyof typeof schemas;

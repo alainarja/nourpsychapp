@@ -225,6 +225,12 @@ const settings = [
   },
 ];
 
+const messageTemplates = [
+  { id: 'tpl_maintenance', name: 'Planned maintenance', title: 'Short maintenance tonight', body: 'Hi {{name}}, Shift & Thrive will be unavailable for about 30 minutes tonight from 11 PM. Sessions are not affected.' },
+  { id: 'tpl_new_feature', name: 'New feature', title: 'Something new in Shift & Thrive', body: 'Hi {{name}}, we just added something we think you’ll like. Open the app to take a look.', link: '/' },
+  { id: 'tpl_profile', name: 'Therapists: update availability', title: 'Keep your availability up to date', body: 'Hi {{name}}, clients book from your calendar. Please check your availability for the coming weeks.', link: '/pro/calendar' },
+];
+
 export const CONTENT_DEFAULTS: Record<string, Record<string, unknown>[]> = {
-  assessmentDefinitions, consentDocuments, noteTemplates, mirrorRules, crisisLines, promoCodes, settings,
+  assessmentDefinitions, consentDocuments, noteTemplates, mirrorRules, crisisLines, promoCodes, settings, messageTemplates,
 };

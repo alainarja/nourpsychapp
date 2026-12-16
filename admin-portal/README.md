@@ -15,7 +15,7 @@ No database setup is needed. Without `MONGODB_URI`, the server starts an **in-me
 Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` / `demo123`.
 <http://localhost:3000/api/health> shows the database mode and the record count per collection.
 
-## What's in the portal (Phases 1–3)
+## What's in the portal (Phases 1–4)
 
 - **Sign-in** for admins only. Sessions live in MongoDB (`adminSessions`, 12 h), so suspending an admin ends their access immediately. Five failed attempts lock an email for 15 minutes.
 - **Dashboard**: accounts by role, upcoming sessions, orders, open reports, items that need attention.
@@ -34,6 +34,11 @@ Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` /
 - **Settings** (`/settings`): platform fee, marketplace commission, default country, Mirror crisis phrases (with a message tester), and the matching vocabulary shared by therapist profiles and the Find My Match quiz.
 - **Marketplace** (`/marketplace`): every product is reviewed before it's listed (approve, or request changes with a note); sales, seats left, hide / list again.
 - **Commission**: default rates in Settings, per-therapist rates on the therapist's page.
+- **Appointments** (`/appointments`): upcoming / past / “not closed”; cancel (with refund or employer-plan return), reschedule (payment kept, one notification each), mark completed.
+- **Money** (`/money`): every payment with refund status, partial refunds, the refund-request queue, therapist balances and payouts (create → mark paid / failed).
+- **Reviews** (`/reviews`): hide / show (rating recalculated), edit or remove a reply.
+- **Reports** (`/reports`): look at what was reported and resolve (hide review, suspend account, unlist product, remove message) or dismiss, with a note.
+- **Notifications** (`/notifications`): send to a role, an organization's members or one person, optionally by email, from reusable templates.
 - **Emails** (`/emails`): log of everything sent through Resend; in development, the emails themselves.
 - **App API so far:** `GET /api/v1/content?country=LB&role=client` (all of the above, public) and `POST /api/v1/promo-codes/check`.
 - **Audit log** (`/audit`): every create / update / delete with a field-level diff, and every sign-in attempt. Each record page shows its own history.

@@ -187,7 +187,7 @@ export async function dashboardStats() {
   const today = todayKey();
   const monthStart = today.slice(0, 8) + '01';
 
-  const [byRole, pendingVerification, unverifiedPros, suspended, openReports, upcoming, monthSessions, orders, recentUsers, productsToReview] = await Promise.all([
+  const [byRole, pendingVerification, unverifiedPros, suspended, openReports, upcoming, monthSessions, orders, recentUsers, productsToReview, refundRequests, unclosed] = await Promise.all([
     users.aggregate<{ _id: string; n: number }>([{ $group: { _id: '$role', n: { $sum: 1 } } }]).toArray(),
     users.countDocuments({ role: 'pro', verificationStatus: 'pending' }),
     users.countDocuments({ role: 'pro', verified: { $ne: true } }),
@@ -198,12 +198,14 @@ export async function dashboardStats() {
     db.collection<StoredDoc>('orders').aggregate<{ n: number; revenue: number }>([{ $group: { _id: null, n: { $sum: 1 }, revenue: { $sum: '$price' } } }]).toArray(),
     users.find({}, { projection: { name: 1, email: 1, role: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(5).toArray(),
     db.collection('products').countDocuments({ reviewStatus: 'pending' }),
+    db.collection('refundRequests').countDocuments({ status: 'open' }),
+    appts.countDocuments({ status: 'booked', date: { $lt: today } }),
   ]);
 
   const roles = Object.fromEntries(byRole.map((r) => [r._id, r.n])) as Record<string, number>;
   return {
     users: { client: roles.client ?? 0, pro: roles.pro ?? 0, org: roles.org ?? 0, admin: roles.admin ?? 0 },
-    pendingVerification, unverifiedPros, suspended, openReports, upcoming, monthSessions, productsToReview,
+    pendingVerification, unverifiedPros, suspended, openReports, upcoming, monthSessions, productsToReview, refundRequests, unclosed,
     orders: orders[0]?.n ?? 0,
     revenue: orders[0]?.revenue ?? 0,
     recentUsers: recentUsers.map(({ _id, ...u }) => ({ id: _id, ...u }) as Row),

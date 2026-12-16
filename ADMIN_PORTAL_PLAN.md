@@ -135,7 +135,15 @@ Move hard-coded content into the database so admins can edit it without an app r
 
 **Done when:** editing a consent text or promo code in the portal changes what the API returns.
 
-### Phase 4 — Operations, money & moderation
+### Phase 4 — Operations, money & moderation ✅ done
+
+Built as planned. Notes:
+- **No payment provider yet:** a refund or payout in the portal records the decision, notifies and emails the person; the money itself is moved by hand until a provider (Phase 7+) is connected.
+- Refunds can be partial; a payment shows paid / part refunded / refunded. One open refund request per payment. Clients create requests from the app in Phase 5 (`createRefundRequest`).
+- Therapist balance = completed sessions + marketplace sales, minus refunds and commission (therapist rate, else default), minus payouts.
+- Cancelling an employer-covered session gives the session back to the member's plan.
+- Demo sessions from the app's seed have no checkout record; they count as paid at the session price.
+- Appointments, reviews, orders, payouts and reports now have their own pages and left the generic data browser (so these rules can't be bypassed).
 
 - **Appointments:** list by date/pro/client/status. Cancel, reschedule (keep the payment link), mark completed.
 - **Payments:** orders and session payments, **refunds** (the app has none today), employer coverage given back on cancellation.
