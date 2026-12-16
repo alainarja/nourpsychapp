@@ -144,7 +144,10 @@ const platformSettings = z.strictObject({
   id: z.literal('platform'),
   currency: z.string().regex(/^[A-Z]{3}$/),
   platformFee: money, // added to every checkout
-  marketplaceCommissionRate: z.number().min(0).max(1).nullable(), // null = not decided yet ("to be confirmed" in the app)
+  // Default platform commission (0–1) for everyone; a therapist can have their own rate
+  // (users.sessionCommissionRate / marketplaceCommissionRate). null = not decided yet.
+  marketplaceCommissionRate: z.number().min(0).max(1).nullable(),
+  sessionCommissionRate: z.number().min(0).max(1).nullable().default(null),
   defaultCountry: z.string().regex(/^[A-Z]{2}$/), // crisis lines shown when the user's country is unknown
   supportEmail: z.email(),
 });

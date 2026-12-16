@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { approve, reject, saveTherapist } from '@/app/actions/people';
+import { approve, reject, saveCommission, saveTherapist } from '@/app/actions/people';
+import { CommissionForm } from '@/components/content-forms';
 import { ActionButton, ReasonAction, TherapistForm } from '@/components/people-forms';
 import { AccountBadges, AccountCard, HistoryCard, Stats, VerificationBadge } from '@/components/people-ui';
 import { Badge, Card, dateTime, Notice, PageHeader, Skeleton } from '@/components/ui';
-import { matchingVocabulary } from '@/lib/admin/content';
+import { loadSettings, matchingVocabulary } from '@/lib/admin/content';
 import { getTherapist } from '@/lib/admin/people';
 
 export const metadata = { title: 'Therapist' };
@@ -20,7 +21,7 @@ export default function TherapistPage({ params }: PageProps<'/therapists/[id]'>)
 
 async function Therapist({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [data, vocab] = await Promise.all([getTherapist(id), matchingVocabulary()]);
+  const [data, vocab, { platform }] = await Promise.all([getTherapist(id), matchingVocabulary(), loadSettings()]);
   if (!data) notFound();
   const { therapist: t, stats, setup, networks } = data;
   const docs = (t.verificationDocs as { type: string; name: string; uploadedAt: string }[] | undefined) ?? [];
@@ -51,6 +52,11 @@ async function Therapist({ params }: { params: Promise<{ id: string }> }) {
                 ))}
               </p>
             )}
+          </Card>
+          <Card className="p-4">
+            <h2 className="mb-1 font-semibold text-ink">Commission</h2>
+            <p className="mb-3 text-sm text-muted">Leave empty to use the defaults in <Link href="/settings" className="text-navy hover:underline">Settings</Link>.</p>
+            <CommissionForm action={saveCommission.bind(null, id)} therapist={t} defaults={{ session: platform.sessionCommissionRate ?? null, marketplace: platform.marketplaceCommissionRate }} />
           </Card>
           <AccountCard person={t} setup={setup} label="therapist" />
           <HistoryCard collection="users" recordId={id} />

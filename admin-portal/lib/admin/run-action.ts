@@ -13,7 +13,7 @@ export type ActionState = {
   submitted?: Record<string, string[]>; // echoed back on failure so the form keeps what was typed
   nonce?: number;
   created?: { id: string; name: string; href: string }; // after "add therapist / organization"
-  setup?: { code: string; expiresAt: string; email: string }; // shown once, never stored in plain text
+  setup?: { code: string; expiresAt: string; email: string; delivery?: string }; // shown once, never stored in plain text
   result?: unknown; // action-specific payload (e.g. a Mirror test reply)
 };
 

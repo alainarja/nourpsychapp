@@ -148,8 +148,10 @@ export function SetupCodePanel({ setup }: { setup: NonNullable<ActionState['setu
       <p className="text-sm text-ink">Setup code for <strong>{setup.email}</strong>:</p>
       <p className="my-3 font-mono text-3xl font-semibold tracking-[0.2em] text-navy select-all">{setup.code}</p>
       <p className="text-xs text-muted">
-        Works once, expires {expiry(setup.expiresAt)}. It is shown only now; generating a new one cancels this one.
-        Email delivery comes later — for now, send it yourself.
+        Works once, expires {expiry(setup.expiresAt)}. It is shown only now; generating a new one cancels this one.{' '}
+        {setup.delivery === 'sent' ? 'It has been emailed to them; you can also send it yourself.'
+          : setup.delivery === 'logged' ? 'Email is not configured here (development): it went to the Emails page instead. Send it yourself.'
+          : 'The email could not be sent. Send it yourself.'}
       </p>
       <Button type="button" variant="secondary" className="mt-3" onClick={copy}>{copied ? 'Copied ✓' : 'Copy message to send'}</Button>
     </div>

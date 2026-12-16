@@ -169,7 +169,9 @@ const promoCodes = [
 ];
 
 const settings = [
-  { id: 'platform', currency: 'USD', platformFee: 0, marketplaceCommissionRate: null, defaultCountry: 'LB', supportEmail: 'support@shiftandthrive.app' },
+  {
+    id: 'platform', currency: 'USD', platformFee: 0, marketplaceCommissionRate: null, sessionCommissionRate: null, defaultCountry: 'LB', supportEmail: 'support@shiftandthrive.app',
+  },
   {
     id: 'mirror',
     crisisPatterns: [

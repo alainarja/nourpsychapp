@@ -95,6 +95,7 @@ describe('generated forms', () => {
     form.set('price', '25');
     form.set('seats', '');
     form.set('published', 'true');
+    form.set('reviewStatus', 'approved');
     const { values, errors } = parseForm(fields, form);
     expect(errors).toEqual({});
     expect(values).toMatchObject({ sellerId: 'pro_nour', category: 'workshop', title: 'Sleep better', price: 25, published: true });

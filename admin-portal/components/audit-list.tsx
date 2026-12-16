@@ -44,6 +44,11 @@ const EVENT_LABEL: Record<string, { label: string; tone: 'ok' | 'bad' | 'warn' |
   'settings.matching_updated': { label: 'Matching changed', tone: 'navy' },
   'product.published': { label: 'Listed', tone: 'ok' },
   'product.hidden': { label: 'Hidden', tone: 'warn' },
+  'product.approved': { label: 'Approved', tone: 'ok' },
+  'product.rejected': { label: 'Changes requested', tone: 'bad' },
+  'product.unlisted': { label: 'Unlisted for changes', tone: 'bad' },
+  'product.submitted': { label: 'Submitted for review', tone: 'warn' },
+  'therapist.commission_changed': { label: 'Commission changed', tone: 'navy' },
 };
 
 const show = (v: unknown) => {

@@ -2,7 +2,9 @@
 import type { Db } from 'mongodb';
 import { diff, recordAudit } from '../audit';
 import type { StoredDoc } from '../db/mapping';
+import { emails } from '../email/templates';
 import { auditedUpdate, getUser, notify, ServiceError, todayKey, type Actor } from './common';
+import { emailUser } from './mail';
 
 export async function setSuspended(db: Db, actor: Actor, id: string, suspended: boolean, reason = '') {
   if (id === actor.id) throw new ServiceError("You can't suspend your own account.");
@@ -16,6 +18,7 @@ export async function setSuspended(db: Db, actor: Actor, id: string, suspended: 
   await notify(db, id, suspended
     ? { title: 'Account suspended', body: reason.trim() || 'Contact support if you think this is a mistake.' }
     : { title: 'Account restored', body: 'You can use Shift & Thrive again.' });
+  await emailUser(db, id, (u) => suspended ? emails.accountSuspended(u.email, u.name, reason.trim()) : emails.accountRestored(u.email, u.name));
   return updated;
 }
 

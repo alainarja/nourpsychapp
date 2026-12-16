@@ -20,6 +20,7 @@ async function Dashboard() {
   const totalUsers = s.users.client + s.users.pro + s.users.org + s.users.admin;
   const attention = [
     s.pendingVerification > 0 && { label: `${s.pendingVerification} professional${s.pendingVerification === 1 ? '' : 's'} waiting for approval`, href: '/therapists?status=pending' },
+    s.productsToReview > 0 && { label: `${s.productsToReview} marketplace product${s.productsToReview === 1 ? '' : 's'} waiting for review`, href: '/marketplace?status=pending' },
     s.openReports > 0 && { label: `${s.openReports} open report${s.openReports === 1 ? '' : 's'} to moderate`, href: '/data/reports?status=open' },
   ].filter(Boolean) as { label: string; href: string }[];
 

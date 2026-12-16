@@ -13,6 +13,7 @@ const ITEMS = [
   { href: '/marketplace', label: 'Marketplace', match: (p: string) => p.startsWith('/marketplace') },
   { href: '/content', label: 'Content', match: (p: string) => p.startsWith('/content') },
   { href: '/settings', label: 'Settings', match: (p: string) => p.startsWith('/settings') },
+  { href: '/emails', label: 'Emails', match: (p: string) => p.startsWith('/emails') },
   { href: '/data', label: 'Data', match: (p: string) => p.startsWith('/data') },
   { href: '/audit', label: 'Audit log', match: (p: string) => p.startsWith('/audit') },
 ];

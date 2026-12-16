@@ -119,15 +119,18 @@ export function PublishConsentForm({ action, version, isUpdate }: { action: Acti
 
 export function PlatformSettingsForm({ action, settings }: { action: Action; settings: Record<string, unknown> }) {
   const [state, formAction, pending] = useActionState(action, {});
-  const rate = settings.marketplaceCommissionRate as number | null;
-  const ctx: Ctx = { state, record: { ...settings, commissionPercent: rate === null ? '' : String(Math.round(rate * 10000) / 100) }, prefix: 'platform' };
+  const ctx: Ctx = {
+    state, prefix: 'platform',
+    record: { ...settings, commissionPercent: percentText(settings.marketplaceCommissionRate), sessionCommissionPercent: percentText(settings.sessionCommissionRate) },
+  };
   return (
     <form action={formAction} className="space-y-6">
       <FormShell state={state} pending={pending} submitLabel="Save">
         <div className="grid gap-5 sm:grid-cols-2">
           <Text ctx={ctx} name="currency" label="Currency" required hint="Three-letter code, e.g. USD" />
           <Text ctx={ctx} name="platformFee" label="Platform fee per checkout" type="number" required hint="Added to every session and marketplace checkout. 0 = no fee." />
-          <Text ctx={ctx} name="commissionPercent" label="Marketplace commission (%)" type="number" hint="Taken from therapists' marketplace sales. Leave empty while undecided: therapists see “to be confirmed”." />
+          <Text ctx={ctx} name="sessionCommissionPercent" label="Default session commission (%)" type="number" hint="Taken from each session a therapist is paid for. Leave empty while undecided." />
+          <Text ctx={ctx} name="commissionPercent" label="Default marketplace commission (%)" type="number" hint="Taken from marketplace sales. Leave empty while undecided: therapists see “to be confirmed”. A therapist can have their own rates (on their page)." />
           <Text ctx={ctx} name="defaultCountry" label="Default country" required hint="Whose crisis lines to show when the user's country is unknown (two letters, e.g. LB)." />
           <Text ctx={ctx} name="supportEmail" label="Support email" type="email" required />
         </div>
@@ -151,6 +154,27 @@ export function MirrorSettingsForm({ action, settings }: { action: Action; setti
           <Area ctx={ctx} name="crisisReply" label="Crisis reply *" rows={5} />
           <Area ctx={ctx} name="quickPrompts" label="Quick prompts" rows={5} hint="Suggestion chips under the chat box, one per line." />
           <Area ctx={ctx} name="fallbacks" label="Fallback replies *" rows={8} hint="Used when no rule matches; one is picked at random. Separate them with a line containing only ---." />
+        </div>
+      </FormShell>
+    </form>
+  );
+}
+
+export const percentText = (rate: unknown) => (typeof rate === 'number' ? String(Math.round(rate * 10000) / 100) : '');
+
+export function CommissionForm({ action, therapist, defaults }: { action: Action; therapist: Record<string, unknown>; defaults: { session: number | null; marketplace: number | null } }) {
+  const [state, formAction, pending] = useActionState(action, {});
+  const ctx: Ctx = {
+    state, prefix: 'commission',
+    record: { sessionCommissionPercent: percentText(therapist.sessionCommissionRate), marketplaceCommissionPercent: percentText(therapist.marketplaceCommissionRate) },
+  };
+  const def = (r: number | null) => (r === null ? 'not decided yet' : `${percentText(r)}%`);
+  return (
+    <form action={formAction} className="space-y-4">
+      <FormShell state={state} pending={pending} submitLabel="Save rates">
+        <div className="grid gap-4">
+          <Text ctx={ctx} name="sessionCommissionPercent" label="Sessions (%)" type="number" hint={`Empty = default (${def(defaults.session)})`} />
+          <Text ctx={ctx} name="marketplaceCommissionPercent" label="Marketplace (%)" type="number" hint={`Empty = default (${def(defaults.marketplace)})`} />
         </div>
       </FormShell>
     </form>

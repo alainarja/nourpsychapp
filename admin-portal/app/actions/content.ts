@@ -4,7 +4,8 @@ import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { invalid, runAction, type ActionState } from '@/lib/admin/run-action';
 import { parseConsentForm, parseMatchingForm, parseMirrorForm, parsePlatformForm } from '@/lib/content/forms';
-import { auditedUpdate, ServiceError } from '@/lib/services/common';
+import { ServiceError } from '@/lib/services/common';
+import { approveProduct, rejectProduct, setProductPublished as setPublished } from '@/lib/services/products';
 import {
   createConsentDraft, discardConsentDraft, mirrorReply, publishConsent, updateConsentDraft, updateSettings, type ConsentInput,
 } from '@/lib/services/content';
@@ -89,6 +90,19 @@ export async function testMirror(_prev: ActionState, form: FormData): Promise<Ac
 // ── Marketplace ─────────────────────────────────────────────────────────────
 
 export async function setProductPublished(id: string, published: boolean): Promise<ActionState> {
-  return done(await runAction(undefined, (db, actor) =>
-    auditedUpdate(db, actor, 'products', id, { published }, published ? 'product.published' : 'product.hidden', 'title').then(() => undefined)));
+  return done(await runAction(undefined, (db, actor) => setPublished(db, actor, id, published).then(() => undefined)));
+}
+
+export async function approveProductAction(id: string): Promise<ActionState> {
+  return done(await runAction(undefined, async (db, actor) => {
+    await approveProduct(db, actor, id);
+    return { message: 'Approved. The seller has been notified.' };
+  }));
+}
+
+export async function rejectProductAction(id: string, _prev: ActionState, form: FormData): Promise<ActionState> {
+  return done(await runAction(form, async (db, actor) => {
+    await rejectProduct(db, actor, id, String(form.get('reason') ?? ''));
+    return { message: 'Sent back to the seller with your note.' };
+  }));
 }

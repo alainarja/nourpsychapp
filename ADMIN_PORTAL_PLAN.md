@@ -122,7 +122,11 @@ Built as planned. Notes:
 - Note templates now use placeholders (`{{clientName}}`, `{{plan|fallback}}`) instead of code, so the app needs a small renderer in Phase 6.
 - Mirror's goal-setting turns stay in the app's code; only topic rules, crisis phrases and fallbacks moved.
 - Default content is added to any database whose content collections are empty (including Atlas), so production starts with the same texts as the app.
-- Open questions for the client: whether therapists can publish marketplace products without review, and the commission rate (still "to be confirmed").
+- Client decisions (17 Dec 2026), built right after Phase 3:
+  - **Every marketplace product is reviewed** before clients see it, and again after the seller edits it (Marketplace → To review; approve, or request changes with a note).
+  - **Commission:** one default rate in Settings (sessions and marketplace), and the admin can set a therapist's own rates on their page.
+  - **Email goes through Resend** (`RESEND_API_KEY`, `EMAIL_FROM`). Setup codes, approvals, rejections, suspensions and product reviews are emailed. Without a key (development) emails land on the portal's Emails page instead.
+  - **AI features stay "Coming soon"** (Mirror AI, drafting assistant): not built. The content API reports them as `coming_soon`.
 
 Move hard-coded content into the database so admins can edit it without an app release.
 - **Marketplace products** (workshops live/recorded, digital resources): CRUD, publish/unpublish, seats, pricing.
@@ -178,7 +182,7 @@ The service layer gets a public, authenticated JSON API shaped around the app's 
 - Rate limiting on auth endpoints, CORS limited to the app, security headers.
 - Restrict access to **sensitive clinical data** (therapy notes, messages, Mirror chats, prescriptions). Admins should not see their content by default; access needs a reason and is audit-logged.
 - Monitoring/logging (e.g. Sentry), plus a data export endpoint for privacy requests.
-- Later: integrations from `PLAN.md` §5 (payments, video, push/email/SMS, file storage, AI).
+- Later: integrations from `PLAN.md` §5 (payments, video, push/SMS, file storage). Email is Resend (done). AI stays "Coming soon".
 
 ---
 

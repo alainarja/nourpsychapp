@@ -18,7 +18,14 @@ export const productSchema = z.strictObject({
   time: time.optional(),
   mode: z.enum(['online', 'in-person']).optional(),
   seats: count.optional(),
-  published: z.boolean().optional(),
+  published: z.boolean().optional(), // the seller's own switch (draft / listed)
+  // Every product is reviewed by an admin before clients can see it. A product the seller
+  // changes goes back to "pending".
+  reviewStatus: z.enum(['pending', 'approved', 'rejected']),
+  reviewNote: z.string().nullable().optional(), // reason given when rejected
+  reviewedAt: isoDateTime.optional(),
+  reviewedBy: ref.optional(),
+  submittedAt: isoDateTime.optional(),
 });
 
 export const orderSchema = z.strictObject({

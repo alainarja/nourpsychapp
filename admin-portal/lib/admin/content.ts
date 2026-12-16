@@ -1,4 +1,5 @@
 // Read side of the Content, Settings and Marketplace pages. Every function checks the admin session.
+import { emailLog, emailMode } from '../email/send';
 import 'server-only';
 import { requireAdmin } from '../auth/session';
 import { getDb } from '../db/client';
@@ -42,7 +43,7 @@ export async function matchingVocabulary() {
   return { specialties: m.specialties, services: m.services, languages: m.languages, modalities: m.modalities.map((x) => x.value), ageGroups: m.ageGroups };
 }
 
-export type ProductRow = Doc<'products'> & { sellerName: string; sold: number; seatsLeft: number | null; status: 'published' | 'hidden' | 'past' };
+export type ProductRow = Doc<'products'> & { sellerName: string; sold: number; seatsLeft: number | null; status: 'pending' | 'rejected' | 'published' | 'hidden' | 'past' };
 
 export async function listProducts({ category, status, q }: { category?: string; status?: string; q?: string }) {
   await requireAdmin();
@@ -64,8 +65,26 @@ export async function listProducts({ category, status, q }: { category?: string;
     return {
       ...p, sellerName: names[p.sellerId] ?? p.sellerId, sold: n,
       seatsLeft: p.category === 'workshop' && p.format === 'live' && p.seats ? Math.max(0, p.seats - n) : null,
-      status: past ? 'past' : p.published === false ? 'hidden' : 'published',
+      status: p.reviewStatus === 'pending' ? 'pending' : p.reviewStatus === 'rejected' ? 'rejected' : past ? 'past' : p.published === false ? 'hidden' : 'published',
     };
   });
-  return status ? items.filter((p) => p.status === status) : items;
+  const pendingCount = items.filter((p) => p.status === 'pending').length;
+  return { items: status ? items.filter((p) => p.status === status) : items, pendingCount };
+}
+
+export async function listEmails(page = 1) {
+  await requireAdmin();
+  const db = await getDb();
+  const pageSize = 50;
+  const [items, total] = await Promise.all([
+    emailLog(db).find({}, { projection: { html: 0, text: 0 } }).sort({ at: -1 }).skip((page - 1) * pageSize).limit(pageSize).toArray(),
+    emailLog(db).countDocuments(),
+  ]);
+  return { items: items.map(({ _id, ...e }) => ({ id: _id, ...e })), total, page, pageSize, mode: emailMode() };
+}
+
+export async function getEmail(id: string) {
+  await requireAdmin();
+  const e = await emailLog(await getDb()).findOne({ _id: id });
+  return e ? { ...e, id: e._id } : null;
 }

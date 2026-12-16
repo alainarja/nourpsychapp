@@ -5,6 +5,8 @@ import type { StoredDoc } from '../db/mapping';
 import type { Doc } from '../schemas';
 import { auditedCreate, auditedUpdate, getUser, notify, ServiceError, todayKey, type Actor } from './common';
 import { issueSetupCode } from './setup-codes';
+import { emails } from '../email/templates';
+import { emailUser } from './mail';
 
 // Profile fields an admin can set (everything except account, approval and rating fields).
 export const PROFILE_FIELDS = [
@@ -56,6 +58,7 @@ export async function approveTherapist(db: Db, actor: Actor, id: string) {
     verified: true, verificationStatus: 'approved', verificationNote: null, verifiedAt: new Date().toISOString(), verifiedBy: actor.id,
   }, 'therapist.approved');
   await notify(db, id, { title: "You're approved", body: 'Your profile is now visible to clients and they can book sessions with you.', type: 'verification', link: '/pro' });
+  await emailUser(db, id, (u) => emails.therapistApproved(u.email, u.name));
   return updated;
 }
 
@@ -72,6 +75,7 @@ export async function rejectTherapist(db: Db, actor: Actor, id: string, reasonIn
     title: revoking ? 'Your approval was withdrawn' : 'Your application needs changes',
     body: reason, type: 'verification', link: '/pro/verification',
   });
+  await emailUser(db, id, (u) => emails.therapistRejected(u.email, u.name, reason, revoking));
   return updated;
 }
 

@@ -35,13 +35,27 @@ export function parseConsentForm(form: FormData): Parsed {
   return { values, errors };
 }
 
+// "12.5" -> 0.125; empty -> null (use the default / not decided).
+export function percentField(form: FormData, name: string, errors: Record<string, string>) {
+  return str(form, name) ? Math.round(number(form, name, errors, { max: 100 }) * 100) / 10000 : null;
+}
+
+export function parseCommissionForm(form: FormData): Parsed {
+  const errors: Record<string, string> = {};
+  const values = {
+    sessionCommissionRate: percentField(form, 'sessionCommissionPercent', errors),
+    marketplaceCommissionRate: percentField(form, 'marketplaceCommissionPercent', errors),
+  };
+  return { values, errors };
+}
+
 export function parsePlatformForm(form: FormData): Parsed {
   const errors: Record<string, string> = {};
-  const commission = str(form, 'commissionPercent');
   const values: Record<string, unknown> = {
     currency: str(form, 'currency').toUpperCase(),
     platformFee: number(form, 'platformFee', errors),
-    marketplaceCommissionRate: commission ? number(form, 'commissionPercent', errors, { max: 100 }) / 100 : null,
+    sessionCommissionRate: percentField(form, 'sessionCommissionPercent', errors),
+    marketplaceCommissionRate: percentField(form, 'commissionPercent', errors),
     defaultCountry: str(form, 'defaultCountry').toUpperCase(),
     supportEmail: str(form, 'supportEmail'),
   };

@@ -5,7 +5,9 @@ import type { Db } from 'mongodb';
 import { auditCollection, recordAudit } from '../audit';
 import type { StoredDoc } from '../db/mapping';
 import { hashPassword } from '../password';
+import { emails } from '../email/templates';
 import { ServiceError, type Actor } from './common';
+import { emailUser } from './mail';
 
 export const SETUP_CODE_DAYS = 7;
 const MAX_FAILED = 5;
@@ -23,7 +25,8 @@ export function generateCode() {
   return `${chars.slice(0, 4).join('')}-${chars.slice(4).join('')}`;
 }
 
-// Issues a new code (any earlier code for the user stops working). The plain code is returned once.
+// Issues a new code (any earlier code for the user stops working) and emails it. The plain code is
+// also returned once, so the admin can pass it on if the email doesn't arrive.
 export async function issueSetupCode(db: Db, actor: Actor, userId: string) {
   const user = await db.collection<StoredDoc>('users').findOne({ _id: userId });
   if (!user) throw new ServiceError('This account no longer exists.');
@@ -37,7 +40,8 @@ export async function issueSetupCode(db: Db, actor: Actor, userId: string) {
     action: 'update', event: 'setup_code.issued', actorId: actor.id, actorName: actor.name,
     collection: 'users', recordId: userId, summary: String(user.name), meta: { expiresAt: expiresAt.toISOString() },
   });
-  return { code, expiresAt };
+  const delivery = await emailUser(db, userId, (u) => emails.setupCode(u.email, u.name, code, expiresAt, u.role));
+  return { code, expiresAt, delivery };
 }
 
 export async function pendingSetupCode(db: Db, userId: string) {

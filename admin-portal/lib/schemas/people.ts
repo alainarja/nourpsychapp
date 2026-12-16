@@ -65,6 +65,9 @@ export const proSchema = z.strictObject({
   reviews: count,
   payoutMethod: z.strictObject({ holder: z.string(), bank: z.string(), ibanLast4: z.string(), country: z.string() }).optional(),
   payoutSchedule: z.string().optional(),
+  // Platform commission for this therapist (0–1). Missing or null = the default in Settings.
+  sessionCommissionRate: z.number().min(0).max(1).nullable().optional(),
+  marketplaceCommissionRate: z.number().min(0).max(1).nullable().optional(),
 });
 
 export const clientSchema = z.strictObject({

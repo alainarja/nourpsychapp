@@ -207,7 +207,13 @@ export async function appContent(db: Db, { country, role }: { country?: string; 
     return rest;
   };
   return {
-    settings: { currency: platform.currency, platformFee: platform.platformFee, marketplaceCommissionRate: platform.marketplaceCommissionRate, supportEmail: platform.supportEmail },
+    settings: {
+      currency: platform.currency, platformFee: platform.platformFee, supportEmail: platform.supportEmail,
+      // Defaults; a therapist's own rate comes with their profile.
+      sessionCommissionRate: platform.sessionCommissionRate ?? null, marketplaceCommissionRate: platform.marketplaceCommissionRate,
+    },
+    // AI features are not built yet: the app shows "Coming soon" for them.
+    features: { mirrorAi: 'coming_soon', draftingAssistant: 'coming_soon' },
     consents: consentDocs.map((c) => ({
       key: c.key, version: c.version, required: c.required, roles: c.roles, title: c.title, summary: c.summary, body: c.body ?? null,
       ar: { title: c.titleAr ?? null, summary: c.summaryAr ?? null, body: c.bodyAr ?? null },

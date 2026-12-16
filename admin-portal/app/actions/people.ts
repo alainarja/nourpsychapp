@@ -1,5 +1,7 @@
 'use server';
 
+import { parseCommissionForm } from '@/lib/content/forms';
+import { setTherapistCommission } from '@/lib/services/commission';
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { invalid, runAction as run, type ActionState } from '@/lib/admin/run-action';
@@ -14,7 +16,7 @@ import { approveTherapist, createTherapist, rejectTherapist, updateTherapistProf
 
 export type { ActionState };
 
-const setupOf = (s: { code: string; expiresAt: Date }, email: string) => ({ code: s.code, expiresAt: s.expiresAt.toISOString(), email });
+const setupOf = (s: { code: string; expiresAt: Date; delivery: string }, email: string) => ({ code: s.code, expiresAt: s.expiresAt.toISOString(), email, delivery: s.delivery });
 
 // ── Therapists ──────────────────────────────────────────────────────────────
 
@@ -162,6 +164,19 @@ export async function setMemberActiveAction(memberId: string, active: boolean): 
 
 export async function removeMemberAction(memberId: string): Promise<ActionState> {
   const result = await run(undefined, (db, actor) => removeMember(db, actor, memberId));
+  if (result.ok) refresh();
+  return result;
+}
+
+// ── Commission ──────────────────────────────────────────────────────────────
+
+export async function saveCommission(id: string, _prev: ActionState, form: FormData): Promise<ActionState> {
+  const { values, errors } = parseCommissionForm(form);
+  if (Object.keys(errors).length) return invalid(errors, form);
+  const result = await run(form, async (db, actor) => {
+    await setTherapistCommission(db, actor, id, values as { sessionCommissionRate: number | null; marketplaceCommissionRate: number | null });
+    return { message: 'Saved.' };
+  });
   if (result.ok) refresh();
   return result;
 }

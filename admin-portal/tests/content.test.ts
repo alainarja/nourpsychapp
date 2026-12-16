@@ -160,7 +160,7 @@ describe('settings forms', () => {
       return f;
     };
     expect(parsePlatformForm(fd({ currency: 'usd', platformFee: '1.5', commissionPercent: '', defaultCountry: 'lb', supportEmail: 'a@b.co' })).values)
-      .toEqual({ currency: 'USD', platformFee: 1.5, marketplaceCommissionRate: null, defaultCountry: 'LB', supportEmail: 'a@b.co' });
+      .toEqual({ currency: 'USD', platformFee: 1.5, sessionCommissionRate: null, marketplaceCommissionRate: null, defaultCountry: 'LB', supportEmail: 'a@b.co' });
     expect(parsePlatformForm(fd({ currency: 'USD', platformFee: '0', commissionPercent: '12.5', defaultCountry: 'LB', supportEmail: 'a@b.co' })).values.marketplaceCommissionRate).toBe(0.125);
     expect(parseMirrorForm(fd({ crisisPatterns: 'ok\n(bad', crisisReply: 'r', fallbacks: 'f' })).errors.crisisPatterns).toMatch(/not a valid pattern/);
 
@@ -168,5 +168,35 @@ describe('settings forms', () => {
     expect(parseOptionLines(optionLines(options))).toEqual(options);
     const m = parseMatchingForm(fd({ specialties: 'A\nA', services: 'S', languages: 'English', modalities: 'CBT', ageGroups: 'adults | Adults', questionKey: 'mode', q_mode_title: '' }));
     expect(m.errors).toMatchObject({ specialties: expect.stringMatching(/twice/), q_mode_title: 'Required' });
+  });
+});
+
+describe('marketplace review, commission and email', () => {
+  it('lists a product only after approval, and sends it back to review when the seller edits it', async () => {
+    const { approveProduct, rejectProduct, submitProductChange, isListed } = await import('../lib/services/products');
+    const p = (await repository(db, 'products').get('prod_4')) as never as { reviewStatus: string };
+    expect(isListed(p as never)).toBe(false);
+    await expect(rejectProduct(db, admin, 'prod_4', ' ')).rejects.toThrow(/what to change/);
+    await rejectProduct(db, admin, 'prod_4', 'Add a preview page');
+    await approveProduct(db, admin, 'prod_4');
+    const approved = await repository(db, 'products').get('prod_4');
+    expect(isListed(approved as never)).toBe(true);
+    const seller = String(approved!.sellerId);
+    await submitProductChange(db, { id: seller, name: 'Seller' }, 'prod_4', { price: 20 });
+    expect(await repository(db, 'products').get('prod_4')).toMatchObject({ price: 20, reviewStatus: 'pending' });
+    // In tests there is no RESEND_API_KEY: emails go to the local outbox.
+    const sent = await db.collection('emailLog').find({ to: { $exists: true } }).toArray();
+    expect(sent.map((e) => e.tag)).toEqual(expect.arrayContaining(['product_rejected', 'product_approved']));
+  });
+
+  it('uses the therapist rate, else the default', async () => {
+    const { commissionFor, setTherapistCommission, splitAmount } = await import('../lib/services/commission');
+    await updateSettings(db, admin, 'platform', { marketplaceCommissionRate: 0.1, sessionCommissionRate: 0.2 });
+    expect(await commissionFor(db, 'pro_sarah', 'session')).toEqual({ rate: 0.2, source: 'default' });
+    await setTherapistCommission(db, admin, 'pro_sarah', { sessionCommissionRate: 0.15, marketplaceCommissionRate: null });
+    expect(await commissionFor(db, 'pro_sarah', 'session')).toEqual({ rate: 0.15, source: 'therapist' });
+    expect(await commissionFor(db, 'pro_sarah', 'marketplace')).toEqual({ rate: 0.1, source: 'default' });
+    expect(splitAmount(60, 0.15)).toEqual({ gross: 60, commission: 9, net: 51 });
+    expect(splitAmount(60, null)).toEqual({ gross: 60, commission: 0, net: 60 });
   });
 });

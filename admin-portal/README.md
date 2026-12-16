@@ -32,7 +32,9 @@ Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` /
   - **Consents** are versioned: edit a draft, publish it (the old version is retired, never changed), optionally ask everyone to accept again.
   - **Crisis lines** per country, **promo codes**, **assessments**, **note templates** (`{{placeholders}}`) and **Mirror replies**, edited in the data browser with extra validation.
 - **Settings** (`/settings`): platform fee, marketplace commission, default country, Mirror crisis phrases (with a message tester), and the matching vocabulary shared by therapist profiles and the Find My Match quiz.
-- **Marketplace** (`/marketplace`): products with sales and seats left; hide or list again.
+- **Marketplace** (`/marketplace`): every product is reviewed before it's listed (approve, or request changes with a note); sales, seats left, hide / list again.
+- **Commission**: default rates in Settings, per-therapist rates on the therapist's page.
+- **Emails** (`/emails`): log of everything sent through Resend; in development, the emails themselves.
 - **App API so far:** `GET /api/v1/content?country=LB&role=client` (all of the above, public) and `POST /api/v1/promo-codes/check`.
 - **Audit log** (`/audit`): every create / update / delete with a field-level diff, and every sign-in attempt. Each record page shows its own history.
 
@@ -41,6 +43,8 @@ Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` /
 | *(nothing)* | In-memory database, demo data loaded on each start |
 | `DB_PERSIST=1` | In-memory database keeps its files in `.data/mongo`, so edits survive restarts |
 | `MONGODB_URI=…` | Use a real MongoDB (e.g. Atlas). It is never seeded automatically |
+| `RESEND_API_KEY=…` | Send email through [Resend](https://resend.com). Without it, emails are kept on the portal's **Emails** page and nothing is delivered (in production, sending fails and is logged) |
+| `EMAIL_FROM=…` | Sender, e.g. `Shift & Thrive <no-reply@yourdomain.com>` (the domain must be verified in Resend) |
 
 ## Scripts
 
