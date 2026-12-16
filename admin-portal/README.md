@@ -15,13 +15,19 @@ No database setup is needed. Without `MONGODB_URI`, the server starts an **in-me
 Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` / `demo123`.
 <http://localhost:3000/api/health> shows the database mode and the record count per collection.
 
-## What's in the portal (Phase 1)
+## What's in the portal (Phases 1–2)
 
 - **Sign-in** for admins only. Sessions live in MongoDB (`adminSessions`, 12 h), so suspending an admin ends their access immediately. Five failed attempts lock an email for 15 minutes.
 - **Dashboard**: accounts by role, upcoming sessions, orders, open reports, items that need attention.
 - **Data browser** (`/data`): every collection with search, filters, sorting and pages; view, edit, create and delete records. Forms are generated from the zod schemas, so they always match what MongoDB accepts.
   - Clinical and personal records (notes, messages, Mirror chats, assessments, medications, moods, goals) are **restricted** and not browsable.
-  - Passwords are never sent to the browser. Accounts are not created or deleted here; that comes with the People section (Phase 2).
+  - Passwords are never sent to the browser. Accounts are created, suspended and deleted from the People pages, not here.
+- **Therapists** (`/therapists`): an approval queue for therapists who signed up in the app (approve, or reject / revoke with a reason that is sent to them), and **Add therapist** for therapists the admin vetted (created approved, no password). Only approved, active therapists will be shown to clients and be bookable (enforced by the API in Phase 5).
+- **Setup codes**: one-time, 7-day codes (only a hash is stored) that let an account with no password, or a locked-out user, choose a password in the app. Generating a new one cancels the old one.
+- **Clients** (`/clients`): account details, employer coverage, session counts. No clinical data.
+- **Organizations** (`/organizations`): plan and seats, members (adding an email that already has a client account links it and starts coverage), and the provider network (approved therapists only).
+- **Every account**: suspend / restore (the user is notified), delete with everything it owns. Deletion is blocked while sessions are still upcoming, removes the person from org networks and recalculates therapist ratings.
+- Domain logic lives in `lib/services/` and takes the database and acting user explicitly, so the mobile API (Phase 5) reuses it.
 - **Audit log** (`/audit`): every create / update / delete with a field-level diff, and every sign-in attempt. Each record page shows its own history.
 
 | Setting (`.env.local`, see `.env.example`) | Effect |
@@ -43,8 +49,10 @@ Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` /
 ```
 proxy.ts             redirects to /login when there is no session cookie (optimistic check)
 app/login            admin sign-in
-app/(portal)         signed-in pages: dashboard, data browser, audit log
-app/actions          server actions (sign in/out, save/delete record)
+app/(portal)         signed-in pages: dashboard, therapists, clients, organizations, data browser, audit log
+app/actions          server actions (sign in/out, records, people)
+lib/services         domain logic shared by portal and API: therapists, accounts, organizations, setup codes
+lib/people           therapist vocabulary (matches the app's Find My Match) and form parsing
 lib/auth             credential check + lockout, database-backed sessions, requireAdmin()
 lib/admin            portal data access (every function re-checks the session and writes the audit log),
                      collection config, schema-driven form fields

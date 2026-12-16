@@ -100,17 +100,18 @@ Built as planned, with these differences: sessions are stored in MongoDB (not ir
 
 **Done when:** an admin can sign in, see the live dashboard and sign out. Non-admins are rejected.
 
-### Phase 2 — People: users, professionals, organizations
+### Phase 2 — People: users, professionals, organizations ✅ done
+
+Built as planned. Notes: uploaded license files can't be opened yet (file storage is Phase 7); the portal stores whether a therapist is approved, and the API in Phase 5 enforces it for clients.
 
 Covers everything the app's admin area does today, plus full create/edit/delete.
 - **Users:** list/filter by role or status. Detail with edit, suspend/restore, reset password, force email-verified, delete (with the full cascade the app's `deleteAccount` misses: orders, products, reports, org `proIds`, rating recalculation).
-- **Professionals are onboarded by the admin** (no self sign-up for now):
-  - **Add therapist** form: name, email, psychologist/psychiatrist, title, license, profile (about, specialties, languages, modalities, age groups, gender, location), pricing, session length, session types, availability, cancellation policy.
-  - The admin vetted them, so the account is created **verified**. License documents can still be attached for the record.
-  - The account starts with **no password**. The portal generates a one-time **setup code/link** (valid 7 days) that the admin sends to the therapist (copy button; email delivery comes in Phase 7). The therapist sets their password on first sign-in in the app.
-  - Edit, deactivate/suspend, re-send setup code, delete.
-  - The existing self-submission **verification queue** stays available for later, but is not the main path.
-- **Organizations:** plan, seats, sessions per member, provider network (`proIds`), **members** (invite, deactivate, sessions used).
+- **Therapists: two ways in, one approval gate.** No therapist is visible to clients or bookable until an admin approves them.
+  - **Self sign-up in the app** (kept): the account is created **pending**. The therapist completes their profile and uploads license documents, then waits. It appears in the portal's **Approval queue**; the admin approves, or rejects with a reason (the therapist can fix and resubmit). Approval can be revoked later.
+  - **Added by the admin**: **Add therapist** form (name, email, psychologist/psychiatrist, title, license, profile, pricing, session length, session types, availability, cancellation policy). The admin vetted them, so the account is created **approved**. It starts with **no password**: the portal shows a one-time **setup code** (valid 7 days) for the admin to send; the therapist uses it in the app to set a password.
+  - Therapist page: edit profile, approve / reject / revoke, suspend / restore, new setup code, delete.
+- **Organizations:** add (same setup-code flow), plan, seats, sessions per member, provider network (`proIds`, approved therapists only), **members** (invite, deactivate, remove, sessions used).
+- **Clients:** list, account details (no clinical data), suspend / restore, delete.
 
 **Done when:** every admin action in the app's admin tabs can also be done in the portal.
 
@@ -137,11 +138,11 @@ Move hard-coded content into the database so admins can edit it without an app r
 ### Phase 5 — Mobile API (`/api/v1`)
 
 The service layer gets a public, authenticated JSON API shaped around the app's screens.
-- **Auth:** sign-up (clients and organizations only; the API rejects `role: pro`), first sign-in with a setup code (sets the password), sign-in, refresh, 2FA, verify email, password reset, change password, delete account (port of `AuthContext.js`). Codes stay `123456` in dev.
+- **Auth:** sign-up (a therapist sign-up is always created pending approval), first sign-in with a setup code (sets the password), sign-in, refresh, 2FA, verify email, password reset, change password, delete account (port of `AuthContext.js`). Codes stay `123456` in dev.
 - **Endpoints** following `src/db/actions.js`: appointments (book / cancel / reschedule), messages, reviews, notifications, purchases, moods/goals/journey, medications and adherence, notes and prescriptions (pros only), org dashboard (aggregated and anonymised).
 - **Server-side permissions:** every query is scoped to the caller (client sees their own records, pro sees their clients, org sees aggregates only).
 - **Fixes from the audit, done on the server:**
-  - only verified, non-suspended pros are listed and bookable
+  - only approved, non-suspended pros are listed and bookable
   - reschedule keeps the payment and sends one "rescheduled" notification
   - suspension ends active sessions
   - notification preferences are respected
@@ -157,7 +158,7 @@ The service layer gets a public, authenticated JSON API shaped around the app's 
 - `EXPO_PUBLIC_API_URL` set → the app uses `src/db/api.js` (fetch client + token storage). Not set → the current offline mode keeps working.
 - Replace whole-collection reads screen by screen with the scoped endpoints, using React Query for caching and refresh. Do it one role area at a time: client → pro → org → admin.
 - Swap `AuthContext` internals for API calls. Store tokens in `expo-secure-store`.
-- **Remove therapist self sign-up from the app** (the "I'm a professional" path on the welcome screen and `pro-welcome`). Therapists sign in with the account the admin created, using the setup code to choose a password.
+- **Therapist approval in the app:** a therapist who isn't approved yet only sees a "pending approval" screen with their profile and verification documents (no clients, calendar or marketplace). A "Have a setup code?" option on sign-in lets admin-added therapists and organizations choose their password.
 - Loading, error and offline states on screens that until now never waited for data.
 - Device testing: the phone reaches the dev server by the PC's **LAN IP**, not `localhost`.
 

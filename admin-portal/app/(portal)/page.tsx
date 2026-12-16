@@ -19,7 +19,7 @@ async function Dashboard() {
   const [s, audit] = await Promise.all([dashboardStats(), auditEntries({ pageSize: 8 })]);
   const totalUsers = s.users.client + s.users.pro + s.users.org + s.users.admin;
   const attention = [
-    s.pendingVerification > 0 && { label: `${s.pendingVerification} professional${s.pendingVerification === 1 ? '' : 's'} waiting for verification`, href: '/data/users?role=pro' },
+    s.pendingVerification > 0 && { label: `${s.pendingVerification} professional${s.pendingVerification === 1 ? '' : 's'} waiting for approval`, href: '/therapists?status=pending' },
     s.openReports > 0 && { label: `${s.openReports} open report${s.openReports === 1 ? '' : 's'} to moderate`, href: '/data/reports?status=open' },
   ].filter(Boolean) as { label: string; href: string }[];
 
@@ -41,9 +41,9 @@ async function Dashboard() {
       )}
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Clients" value={s.users.client} href="/data/users?role=client" />
-        <StatCard label="Professionals" value={s.users.pro} hint={s.unverifiedPros ? `${s.unverifiedPros} not verified` : 'All verified'} href="/data/users?role=pro" />
-        <StatCard label="Organizations" value={s.users.org} href="/data/users?role=org" />
+        <StatCard label="Clients" value={s.users.client} href="/clients" />
+        <StatCard label="Therapists" value={s.users.pro} hint={s.unverifiedPros ? `${s.unverifiedPros} not approved` : 'All approved'} href="/therapists?status=all" />
+        <StatCard label="Organizations" value={s.users.org} href="/organizations" />
         <StatCard label="Suspended accounts" value={s.suspended} hint={`of ${totalUsers} accounts`} />
         <StatCard label="Upcoming sessions" value={s.upcoming} href="/data/appointments?status=booked" />
         <StatCard label="Sessions this month" value={s.monthSessions} hint="booked + completed" />
@@ -60,7 +60,7 @@ async function Dashboard() {
           <ul className="divide-y divide-line">
             {s.recentUsers.map((u) => (
               <li key={u.id}>
-                <Link href={`/data/users/${u.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-page">
+                <Link href={`/people/${u.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-page">
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium text-ink">{String(u.name)}</div>
                     <div className="truncate text-xs text-muted">{String(u.email)}</div>

@@ -36,7 +36,7 @@ export const COLLECTION_CONFIG: Record<CollectionName, CollectionConfig> = {
     // Accounts are created and deleted through the People screens (Phase 2): adding a therapist
     // issues a setup code, and deleting an account removes everything it owns.
     canCreate: false, canDelete: false,
-    note: 'Passwords are never shown. Adding therapists and deleting accounts arrive with the People section.',
+    note: 'Raw account records. Use the Therapists, Clients and Organizations pages for approvals, setup codes, suspension and deletion: they notify the user and keep related data consistent. Passwords are never shown.',
   },
   orgMembers: {
     label: 'Org members', singular: 'Org member', group: 'People', titleField: 'name',

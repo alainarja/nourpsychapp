@@ -2,12 +2,13 @@
 import type { Db, Filter } from 'mongodb';
 import { newId } from './db/repository';
 
-export type AuditAction = 'create' | 'update' | 'delete' | 'sign_in' | 'sign_in_failed' | 'sign_out';
+export type AuditAction = 'create' | 'update' | 'delete' | 'sign_in' | 'sign_in_failed' | 'sign_out' | 'setup_code_failed';
 
 export type AuditEntry = {
   id: string;
   at: string;
   action: AuditAction;
+  event?: string; // what happened in domain terms, e.g. "therapist.approved" (action stays the CRUD verb)
   actorId: string | null;
   actorName: string | null;
   collection?: string;

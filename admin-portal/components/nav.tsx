@@ -7,6 +7,9 @@ import { cx } from './ui';
 
 const ITEMS = [
   { href: '/', label: 'Dashboard', match: (p: string) => p === '/' },
+  { href: '/therapists', label: 'Therapists', match: (p: string) => p.startsWith('/therapists') },
+  { href: '/clients', label: 'Clients', match: (p: string) => p.startsWith('/clients') },
+  { href: '/organizations', label: 'Organizations', match: (p: string) => p.startsWith('/organizations') },
   { href: '/data', label: 'Data', match: (p: string) => p.startsWith('/data') },
   { href: '/audit', label: 'Audit log', match: (p: string) => p.startsWith('/audit') },
 ];

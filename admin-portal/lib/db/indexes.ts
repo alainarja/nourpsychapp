@@ -19,6 +19,8 @@ export async function ensureIndexes(db: Db) {
     db.collection('reports').createIndex({ status: 1 }),
     // Portal internals
     db.collection('adminSessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }), // MongoDB deletes expired sessions
+    db.collection('setupTokens').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    db.collection('setupTokens').createIndex({ userId: 1 }),
     db.collection('auditLog').createIndex({ at: -1 }),
     db.collection('auditLog').createIndex({ collection: 1, recordId: 1, at: -1 }),
     db.collection('auditLog').createIndex({ action: 1, 'meta.email': 1, at: -1 }),

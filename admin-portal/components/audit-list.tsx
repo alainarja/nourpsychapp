@@ -11,6 +11,29 @@ const ACTION_LABEL: Record<AuditEntry['action'], { label: string; tone: 'ok' | '
   sign_in: { label: 'Signed in', tone: 'neutral' },
   sign_in_failed: { label: 'Failed sign-in', tone: 'warn' },
   sign_out: { label: 'Signed out', tone: 'neutral' },
+  setup_code_failed: { label: 'Wrong setup code', tone: 'warn' },
+};
+
+// Domain events get their own label; anything unlisted falls back to the CRUD verb.
+const EVENT_LABEL: Record<string, { label: string; tone: 'ok' | 'bad' | 'warn' | 'navy' | 'neutral' }> = {
+  'therapist.created': { label: 'Therapist added', tone: 'ok' },
+  'therapist.approved': { label: 'Approved', tone: 'ok' },
+  'therapist.rejected': { label: 'Rejected', tone: 'bad' },
+  'therapist.approval_revoked': { label: 'Approval revoked', tone: 'bad' },
+  'organization.created': { label: 'Organization added', tone: 'ok' },
+  'account.suspended': { label: 'Suspended', tone: 'bad' },
+  'account.restored': { label: 'Restored', tone: 'ok' },
+  'account.deleted': { label: 'Account deleted', tone: 'bad' },
+  'setup_code.issued': { label: 'Setup code issued', tone: 'neutral' },
+  'setup_code.redeemed': { label: 'Password set', tone: 'ok' },
+  'organization.member_added': { label: 'Member added', tone: 'ok' },
+  'organization.member_removed': { label: 'Member removed', tone: 'bad' },
+  'organization.provider_added': { label: 'Provider added', tone: 'navy' },
+  'organization.provider_removed': { label: 'Provider removed', tone: 'navy' },
+  'organization.member_deactivated': { label: 'Member deactivated', tone: 'warn' },
+  'organization.member_reactivated': { label: 'Member reactivated', tone: 'ok' },
+  'client.linked_to_organization': { label: 'Coverage started', tone: 'ok' },
+  'client.unlinked_from_organization': { label: 'Coverage ended', tone: 'warn' },
 };
 
 const show = (v: unknown) => {
@@ -20,12 +43,13 @@ const show = (v: unknown) => {
 };
 
 function Target({ e }: { e: AuditEntry }) {
-  if (!e.collection) return e.action === 'sign_in_failed' ? <span>{String(e.meta?.email ?? '')}</span> : null;
+  if (!e.collection) return e.action === 'sign_in_failed' || e.action === 'setup_code_failed' ? <span>{String(e.meta?.email ?? '')}</span> : null;
   const config = isCollection(e.collection) ? COLLECTION_CONFIG[e.collection] : null;
   const label = `${config?.singular ?? e.collection} ${e.summary ? `“${e.summary}”` : e.recordId}`;
   const linkable = config && !config.restricted && e.action !== 'delete';
+  const href = e.collection === 'users' ? `/people/${e.recordId}` : `/data/${e.collection}/${e.recordId}`;
   return linkable ? (
-    <Link href={`/data/${e.collection}/${e.recordId}`} className="text-navy hover:underline">{label}</Link>
+    <Link href={href} className="text-navy hover:underline">{label}</Link>
   ) : (
     <span>{label}</span>
   );
@@ -36,7 +60,7 @@ export function AuditList({ entries, compact = false }: { entries: AuditEntry[];
   return (
     <ul className="divide-y divide-line">
       {entries.map((e) => {
-        const a = ACTION_LABEL[e.action];
+        const a = (e.event && EVENT_LABEL[e.event]) || ACTION_LABEL[e.action] || { label: e.action, tone: 'neutral' as const };
         const changed = Object.entries(e.changes ?? {});
         return (
           <li key={e.id} className="px-4 py-3 text-sm">
@@ -47,6 +71,7 @@ export function AuditList({ entries, compact = false }: { entries: AuditEntry[];
             </div>
             <div className="mt-1 text-xs text-muted">
               by {e.actorName ?? 'unknown'}
+              {e.event === 'therapist.rejected' || e.event === 'therapist.approval_revoked' ? ` · “${show(e.changes?.verificationNote?.to)}”` : ''}
               {e.action === 'sign_in_failed' && e.meta?.reason ? ` · ${String(e.meta.reason).replace('_', ' ')}` : ''}
               {e.meta?.ip ? ` · ${String(e.meta.ip)}` : ''}
             </div>
