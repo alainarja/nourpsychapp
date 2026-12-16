@@ -5,6 +5,7 @@ import { approve, reject, saveTherapist } from '@/app/actions/people';
 import { ActionButton, ReasonAction, TherapistForm } from '@/components/people-forms';
 import { AccountBadges, AccountCard, HistoryCard, Stats, VerificationBadge } from '@/components/people-ui';
 import { Badge, Card, dateTime, Notice, PageHeader, Skeleton } from '@/components/ui';
+import { matchingVocabulary } from '@/lib/admin/content';
 import { getTherapist } from '@/lib/admin/people';
 
 export const metadata = { title: 'Therapist' };
@@ -19,7 +20,7 @@ export default function TherapistPage({ params }: PageProps<'/therapists/[id]'>)
 
 async function Therapist({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const data = await getTherapist(id);
+  const [data, vocab] = await Promise.all([getTherapist(id), matchingVocabulary()]);
   if (!data) notFound();
   const { therapist: t, stats, setup, networks } = data;
   const docs = (t.verificationDocs as { type: string; name: string; uploadedAt: string }[] | undefined) ?? [];
@@ -36,7 +37,7 @@ async function Therapist({ params }: { params: Promise<{ id: string }> }) {
         <div className="min-w-0 space-y-6">
           <ApprovalCard t={t} docs={docs} />
           <Card className="p-5">
-            <TherapistForm action={saveTherapist.bind(null, id)} therapist={t} />
+            <TherapistForm action={saveTherapist.bind(null, id)} therapist={t} vocab={vocab} />
           </Card>
         </div>
 

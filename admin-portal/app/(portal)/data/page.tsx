@@ -39,9 +39,10 @@ async function Collections() {
                     </div>
                     <p className="mt-1 text-sm text-muted">{c.description}</p>
                     {c.restricted && <div className="mt-2"><Badge tone="warn">Restricted: clinical / personal data</Badge></div>}
+                    {c.managedAt && <div className="mt-2"><Badge tone="navy">Edited on the {c.managedAt.label} page</Badge></div>}
                   </Card>
                 );
-                return c.restricted ? <div key={name}>{body}</div> : <Link key={name} href={`/data/${name}`}>{body}</Link>;
+                return c.restricted ? <div key={name}>{body}</div> : <Link key={name} href={c.managedAt?.href ?? `/data/${name}`}>{body}</Link>;
               })}
             </div>
           </section>

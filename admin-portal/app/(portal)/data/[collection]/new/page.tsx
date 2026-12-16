@@ -26,7 +26,7 @@ async function NewRecord({ params }: { params: Promise<{ collection: string }> }
   const { collection } = await params;
   if (!isCollection(collection)) notFound();
   const config = COLLECTION_CONFIG[collection];
-  if (config.restricted || config.canCreate === false) notFound();
+  if (config.restricted || config.managedAt || config.canCreate === false) notFound();
 
   return (
     <>

@@ -5,6 +5,9 @@ import {
 } from './care';
 import { orderSchema, paymentMethodSchema, payoutSchema, productSchema } from './commerce';
 import { messageSchema, notificationSchema, reportSchema } from './comms';
+import {
+  assessmentDefinitionSchema, consentDocumentSchema, crisisLineSchema, mirrorRuleSchema, noteTemplateSchema, promoCodeSchema, settingsSchema,
+} from './content';
 import { orgMemberSchema, userSchema } from './people';
 
 // One entry per MongoDB collection. Names match the app's AsyncStorage collections 1:1.
@@ -31,6 +34,14 @@ export const schemas = {
   messages: messageSchema,
   notifications: notificationSchema,
   reports: reportSchema,
+  // Content & settings (Phase 3)
+  consentDocuments: consentDocumentSchema,
+  assessmentDefinitions: assessmentDefinitionSchema,
+  noteTemplates: noteTemplateSchema,
+  mirrorRules: mirrorRuleSchema,
+  crisisLines: crisisLineSchema,
+  promoCodes: promoCodeSchema,
+  settings: settingsSchema,
 } as const;
 
 export type CollectionName = keyof typeof schemas;
@@ -45,3 +56,4 @@ export * from './people';
 export * from './care';
 export * from './commerce';
 export * from './comms';
+export * from './content';

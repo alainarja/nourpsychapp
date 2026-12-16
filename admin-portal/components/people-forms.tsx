@@ -1,35 +1,35 @@
 'use client';
 
 import { useActionState, useState, useTransition, type ReactNode } from 'react';
-import type { ActionState } from '@/app/actions/people';
-import { AGE_GROUPS, GENDERS, LANGUAGES, MODALITIES, PLANS, SERVICES, SESSION_LENGTHS, SPECIALTIES, WEEKDAYS } from '@/lib/people/options';
+import type { ActionState } from '@/lib/admin/run-action';
+import { GENDERS, PLANS, SESSION_LENGTHS, WEEKDAYS } from '@/lib/people/options';
 import { Button, LinkButton, Notice, cx } from './ui';
 
-type Action = (prev: ActionState, form: FormData) => Promise<ActionState>;
-type Option = { value: string; label: string };
-const opts = (list: readonly string[]): Option[] => list.map((v) => ({ value: v, label: v }));
+export type Action = (prev: ActionState, form: FormData) => Promise<ActionState>;
+export type Option = { value: string; label: string };
+export const opts = (list: readonly string[]): Option[] => list.map((v) => ({ value: v, label: v }));
 
-const control = 'mt-1 block w-full rounded-lg border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-navy focus:ring-2 focus:ring-navy-soft';
+export const control = 'mt-1 block w-full rounded-lg border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-navy focus:ring-2 focus:ring-navy-soft';
 
 // ── Field helpers (read the echoed value after a failed save, else the stored one) ──
 
 // `prefix` keeps input ids unique when two forms share a page.
-type Ctx = { state: ActionState; record: Record<string, unknown>; prefix?: string };
+export type Ctx = { state: ActionState; record: Record<string, unknown>; prefix?: string };
 
-function current(ctx: Ctx, name: string): string {
+export function current(ctx: Ctx, name: string): string {
   const s = ctx.state.submitted?.[name];
   if (s) return s[0] ?? '';
   const v = ctx.record[name];
   return v === undefined || v === null ? '' : String(v);
 }
 
-function currentList(ctx: Ctx, name: string): string[] {
+export function currentList(ctx: Ctx, name: string): string[] {
   if (ctx.state.submitted) return ctx.state.submitted[name] ?? [];
   const v = ctx.record[name];
   return Array.isArray(v) ? v.map(String) : [];
 }
 
-function Label({ htmlFor, children, required }: { htmlFor?: string; children: ReactNode; required?: boolean }) {
+export function Label({ htmlFor, children, required }: { htmlFor?: string; children: ReactNode; required?: boolean }) {
   return (
     <label htmlFor={htmlFor} className="text-sm font-medium text-ink">
       {children}
@@ -38,13 +38,13 @@ function Label({ htmlFor, children, required }: { htmlFor?: string; children: Re
   );
 }
 
-const ErrorText = ({ ctx, name, hint }: { ctx: Ctx; name: string; hint?: string }) => {
+export const ErrorText = ({ ctx, name, hint }: { ctx: Ctx; name: string; hint?: string }) => {
   const error = ctx.state.errors?.[name];
   if (error) return <p className="mt-1 text-xs text-bad">{error}</p>;
   return hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null;
 };
 
-function Text({ ctx, name, label, required, type = 'text', hint, wide, placeholder }: { ctx: Ctx; name: string; label: string; required?: boolean; type?: string; hint?: string; wide?: boolean; placeholder?: string }) {
+export function Text({ ctx, name, label, required, type = 'text', hint, wide, placeholder }: { ctx: Ctx; name: string; label: string; required?: boolean; type?: string; hint?: string; wide?: boolean; placeholder?: string }) {
   const id = `${ctx.prefix ?? 'f'}-${name}`;
   return (
     <div className={wide ? 'sm:col-span-2' : undefined}>
@@ -59,7 +59,7 @@ function Text({ ctx, name, label, required, type = 'text', hint, wide, placehold
   );
 }
 
-function TextArea({ ctx, name, label, rows = 4 }: { ctx: Ctx; name: string; label: string; rows?: number }) {
+export function TextArea({ ctx, name, label, rows = 4 }: { ctx: Ctx; name: string; label: string; rows?: number }) {
   const id = `${ctx.prefix ?? 'f'}-${name}`;
   return (
     <div className="sm:col-span-2">
@@ -70,7 +70,7 @@ function TextArea({ ctx, name, label, rows = 4 }: { ctx: Ctx; name: string; labe
   );
 }
 
-function Select({ ctx, name, label, options, required, empty }: { ctx: Ctx; name: string; label: string; options: Option[]; required?: boolean; empty?: string }) {
+export function Select({ ctx, name, label, options, required, empty }: { ctx: Ctx; name: string; label: string; options: Option[]; required?: boolean; empty?: string }) {
   const id = `${ctx.prefix ?? 'f'}-${name}`;
   return (
     <div>
@@ -85,7 +85,7 @@ function Select({ ctx, name, label, options, required, empty }: { ctx: Ctx; name
 }
 
 // Checkbox chips (multi-select).
-function Chips({ ctx, name, label, options, required }: { ctx: Ctx; name: string; label: string; options: Option[]; required?: boolean }) {
+export function Chips({ ctx, name, label, options, required }: { ctx: Ctx; name: string; label: string; options: Option[]; required?: boolean }) {
   const selected = new Set(currentList(ctx, name));
   return (
     <fieldset className="sm:col-span-2">
@@ -105,7 +105,7 @@ function Chips({ ctx, name, label, options, required }: { ctx: Ctx; name: string
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-t border-line pt-5 first:border-t-0 first:pt-0">
       <h2 className="mb-4 font-semibold text-ink">{title}</h2>
@@ -114,7 +114,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function FormShell({ state, pending, submitLabel, children }: { state: ActionState; pending: boolean; submitLabel: string; children: ReactNode }) {
+export function FormShell({ state, pending, submitLabel, children }: { state: ActionState; pending: boolean; submitLabel: string; children: ReactNode }) {
   return (
     <>
       {state.message && <Notice tone={state.ok ? 'ok' : 'bad'}>{state.message}</Notice>}
@@ -268,7 +268,16 @@ const DAY_DEFAULT = (record: Record<string, unknown>, day: number) => {
   return (a?.[day] ?? []).join(', ');
 };
 
-export function TherapistForm({ action, therapist }: { action: Action; therapist?: Record<string, unknown> }) {
+// Answer lists come from Settings → Matching, so profiles always match the Find My Match quiz.
+export type Vocabulary = { specialties: string[]; services: string[]; languages: string[]; modalities: string[]; ageGroups: Option[] };
+
+// Keeps values a profile already has, even if they were later removed from the vocabulary.
+const withCurrent = (options: Option[], values: unknown) => {
+  const extra = (Array.isArray(values) ? values.map(String) : []).filter((v) => !options.some((o) => o.value === v));
+  return [...options, ...extra.map((v) => ({ value: v, label: `${v} (no longer listed)` }))];
+};
+
+export function TherapistForm({ action, therapist, vocab }: { action: Action; therapist?: Record<string, unknown>; vocab: Vocabulary }) {
   const [state, formAction, pending] = useActionState(action, {});
   if (state.created) return <Created state={state} what="Their account is approved and ready; they set their password with the code below." addAnother="/therapists/new" />;
 
@@ -290,11 +299,11 @@ export function TherapistForm({ action, therapist }: { action: Action; therapist
           <TextArea ctx={ctx} name="about" label="About (shown on their profile)" />
         </Section>
         <Section title="Matching">
-          <Chips ctx={ctx} name="languages" label="Languages" required options={opts(LANGUAGES)} />
-          <Chips ctx={ctx} name="specialties" label="Specialties" options={opts(SPECIALTIES)} />
-          <Chips ctx={ctx} name="services" label="Services" options={opts(SERVICES)} />
-          <Chips ctx={ctx} name="ageGroups" label="Age groups" options={AGE_GROUPS} />
-          <Chips ctx={ctx} name="modalities" label="Approaches" options={opts(MODALITIES)} />
+          <Chips ctx={ctx} name="languages" label="Languages" required options={withCurrent(opts(vocab.languages), record.languages)} />
+          <Chips ctx={ctx} name="specialties" label="Specialties" options={withCurrent(opts(vocab.specialties), record.specialties)} />
+          <Chips ctx={ctx} name="services" label="Services" options={withCurrent(opts(vocab.services), record.services)} />
+          <Chips ctx={ctx} name="ageGroups" label="Age groups" options={withCurrent(vocab.ageGroups, record.ageGroups)} />
+          <Chips ctx={ctx} name="modalities" label="Approaches" options={withCurrent(opts(vocab.modalities), record.modalities)} />
         </Section>
         <Section title="Sessions & pricing">
           <Chips ctx={ctx} name="sessionTypes" label="Session types" required options={[{ value: 'online', label: 'Online' }, { value: 'in-person', label: 'In person' }]} />

@@ -3,6 +3,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from 'mongodb';
+import { CONTENT_DEFAULTS } from '../content/defaults';
 import { COLLECTIONS, isCollection, schemas } from '../schemas';
 import { hashPassword } from '../password';
 import { toMongo, type StoredDoc } from './mapping';
@@ -49,13 +50,22 @@ export async function loadSeedData(dir = SEED_DIR, today = new Date()) {
   const data: Partial<Record<(typeof COLLECTIONS)[number], Record<string, unknown>[]>> = {};
   const problems: string[] = [];
 
-  for (const file of files) {
-    const name = file.replace(/\.json$/, '');
+  // App demo data from JSON files, plus the portal's default content (lib/content/defaults.ts)
+  // for collections that have no JSON file.
+  const sources: [string, () => Promise<unknown>][] = files.map((file) => [
+    file.replace(/\.json$/, ''),
+    async () => JSON.parse(await readFile(/* turbopackIgnore: true */ path.join(dir, file), 'utf8')),
+  ]);
+  for (const [name, rows] of Object.entries(CONTENT_DEFAULTS)) {
+    if (!sources.some(([n]) => n === name)) sources.push([name, async () => structuredClone(rows)]);
+  }
+
+  for (const [name, read] of sources) {
     if (!isCollection(name)) {
-      problems.push(`${file}: no schema registered for collection "${name}"`);
+      problems.push(`${name}: no schema registered for collection "${name}"`);
       continue;
     }
-    const raw = JSON.parse(await readFile(/* turbopackIgnore: true */ path.join(dir, file), 'utf8'));
+    const raw = await read();
     const rows = (await resolveTokens(raw, today)) as Record<string, unknown>[];
     const seededAt = today.toISOString();
     data[name] = rows.map((input) => {
@@ -85,4 +95,21 @@ export async function seedDatabase(db: Db, dir = SEED_DIR) {
   }
   await db.collection<StoredDoc>('_meta').updateOne({ _id: 'seed' }, { $set: { seededAt: new Date().toISOString() } }, { upsert: true });
   return counts;
+}
+
+// Content the app cannot work without (consents, crisis lines, settings …). Inserted into a content
+// collection only while it is empty, so a real database gets defaults once and admin edits are kept.
+export async function ensureDefaultContent(db: Db) {
+  const added: string[] = [];
+  for (const [name, rows] of Object.entries(CONTENT_DEFAULTS)) {
+    if (!isCollection(name)) continue;
+    const col = db.collection<StoredDoc>(name);
+    if (await col.estimatedDocumentCount()) continue;
+    const now = new Date().toISOString();
+    const resolved = (await resolveTokens(structuredClone(rows))) as Record<string, unknown>[];
+    const docs = resolved.map((r) => schemas[name].parse({ createdAt: now, ...r }) as Record<string, unknown>);
+    await col.insertMany(docs.map(toMongo));
+    added.push(name);
+  }
+  return added;
 }

@@ -24,7 +24,7 @@ export default function RecordPage({ params, searchParams }: PageProps<'/data/[c
 
 async function Record({ params, searchParams }: { params: Promise<{ collection: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { collection, id } = await params;
-  if (!isCollection(collection) || COLLECTION_CONFIG[collection].restricted) notFound();
+  if (!isCollection(collection) || COLLECTION_CONFIG[collection].restricted || COLLECTION_CONFIG[collection].managedAt) notFound();
   const config = COLLECTION_CONFIG[collection];
   const [record, history, sp] = await Promise.all([getRecord(collection, id), auditEntries({ collection, recordId: id, pageSize: 20 }), searchParams]);
   if (!record) notFound();

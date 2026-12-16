@@ -3,7 +3,7 @@ import type { CollectionName } from '../schemas';
 
 export type ColumnFormat = 'text' | 'date' | 'datetime' | 'money' | 'bool' | 'badge' | 'ref';
 export type Column = { key: string; label: string; format?: ColumnFormat };
-export type Group = 'People' | 'Care' | 'Marketplace' | 'Billing' | 'Communication';
+export type Group = 'People' | 'Care' | 'Marketplace' | 'Billing' | 'Communication' | 'Content';
 
 export type CollectionConfig = {
   label: string;
@@ -17,6 +17,8 @@ export type CollectionConfig = {
   // Clinical and personal-wellbeing records: never browsable in the generic data browser.
   // They get purpose-built, audited screens later (see ADMIN_PORTAL_PLAN.md Phase 7).
   restricted?: boolean;
+  // Edited on a purpose-built page (with its own rules, e.g. consent versioning); not in the data browser.
+  managedAt?: { href: string; label: string };
   canCreate?: boolean; // default true
   canDelete?: boolean; // default true
   note?: string;
@@ -147,6 +149,67 @@ export const COLLECTION_CONFIG: Record<CollectionName, CollectionConfig> = {
     search: ['reason', 'targetId'],
     filters: [{ key: 'status', label: 'Status', options: ['open', 'resolved', 'dismissed'] }],
   },
+  consentDocuments: {
+    label: 'Consent documents', singular: 'Consent document', group: 'Content', titleField: 'title',
+    description: 'Terms, privacy policy and other texts users accept, with every version.',
+    columns: [], search: [], managedAt: { href: '/content/consents', label: 'Consents' },
+  },
+  assessmentDefinitions: {
+    label: 'Assessments', singular: 'Assessment', group: 'Content', titleField: 'title',
+    description: 'Screening questionnaires (PHQ-9, GAD-7): questions, answer options and score bands.',
+    columns: [
+      { key: 'title', label: 'Title' }, { key: 'name', label: 'Short name' }, { key: 'active', label: 'Active', format: 'bool' },
+      { key: 'updatedAt', label: 'Updated', format: 'date' },
+    ],
+    search: ['title', 'name'],
+    note: 'PHQ-9 and GAD-7 are validated instruments: changing their questions, options or bands changes what the scores mean. Fix wording or translations only, unless a clinician has approved the change.',
+  },
+  noteTemplates: {
+    label: 'Note templates', singular: 'Note template', group: 'Content', titleField: 'label',
+    description: 'Session-note formats (SOAP, DAP, BIRP) and drafting-assistant templates.',
+    columns: [
+      { key: 'label', label: 'Name' }, { key: 'kind', label: 'Used for', format: 'badge' }, { key: 'order', label: 'Order' },
+      { key: 'active', label: 'Active', format: 'bool' },
+    ],
+    search: ['label', 'body'],
+    filters: [{ key: 'kind', label: 'Used for', options: ['note', 'draft'] }],
+    note: 'Placeholders: {{clientName}}, {{clientFirstName}}, {{proName}}, {{date}}, {{nextSession}}, {{observations}}, {{interventions}}, {{plan}}. Add a fallback after a bar: {{plan|To be agreed}}.',
+  },
+  mirrorRules: {
+    label: 'Mirror replies', singular: 'Mirror reply', group: 'Content', titleField: 'label',
+    description: 'Topic rules for Mirror’s offline replies, checked in order.',
+    columns: [
+      { key: 'order', label: 'Order' }, { key: 'label', label: 'Topic' }, { key: 'pattern', label: 'Matches' },
+      { key: 'active', label: 'Active', format: 'bool' },
+    ],
+    search: ['label', 'pattern'],
+    note: 'The first active rule (lowest order) whose pattern matches the message wins; one of its replies is picked at random. Separate replies with a line containing only ---. {{name}} is the client’s first name. Crisis messages are handled before these rules (see Settings → Mirror safety); test messages there too.',
+  },
+  crisisLines: {
+    label: 'Crisis lines', singular: 'Crisis line', group: 'Content', titleField: 'name',
+    description: 'Helplines on the “Get help now” screen, per country.',
+    columns: [
+      { key: 'country', label: 'Country', format: 'badge' }, { key: 'name', label: 'Name' }, { key: 'phone', label: 'Phone' },
+      { key: 'primary', label: 'Main button', format: 'bool' }, { key: 'active', label: 'Active', format: 'bool' },
+    ],
+    search: ['name', 'phone', 'country'],
+    note: 'Users see the lines for their country, plus those with country "*". The one marked as main button gets the large “Call” button. Check every number by calling it before activating.',
+  },
+  promoCodes: {
+    label: 'Promo codes', singular: 'Promo code', group: 'Content', titleField: 'code',
+    description: 'Discount codes accepted at checkout.',
+    columns: [
+      { key: 'code', label: 'Code' }, { key: 'kind', label: 'Type', format: 'badge' }, { key: 'value', label: 'Value' },
+      { key: 'active', label: 'Active', format: 'bool' }, { key: 'redemptions', label: 'Used' }, { key: 'expiresAt', label: 'Expires', format: 'date' },
+    ],
+    search: ['code', 'description'],
+    note: 'Percent: value 10 = 10% off. Amount: value 10 = $10 off. Employer-covered sessions never take a promo code.',
+  },
+  settings: {
+    label: 'Settings', singular: 'Settings', group: 'Content', titleField: 'id',
+    description: 'Fees, commission, default country, Mirror safety and matching vocabulary.',
+    columns: [], search: [], managedAt: { href: '/settings', label: 'Settings' },
+  },
 };
 
-export const GROUPS: Group[] = ['People', 'Care', 'Marketplace', 'Billing', 'Communication'];
+export const GROUPS: Group[] = ['People', 'Care', 'Marketplace', 'Billing', 'Communication', 'Content'];

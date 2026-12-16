@@ -64,7 +64,7 @@ describe('audit diff', () => {
 describe('generated forms', () => {
   it('describes every browsable collection without exposing system fields', () => {
     for (const name of COLLECTIONS) {
-      if (COLLECTION_CONFIG[name].restricted) continue;
+      if (COLLECTION_CONFIG[name].restricted || COLLECTION_CONFIG[name].managedAt) continue;
       const fields = describeFields(name, name === 'users' ? 'pro' : undefined);
       expect(fields.length).toBeGreaterThan(0);
       expect(fields.map((f) => f.name)).not.toEqual(expect.arrayContaining(['id', 'password', 'createdAt']));

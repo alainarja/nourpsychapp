@@ -13,8 +13,11 @@ function Field({ f, value, submitted, error }: { f: FieldDef; value: unknown; su
   const text = submitted ? (submitted[0] ?? '') : toInputValue(f, value);
   const checked = submitted ? submitted[submitted.length - 1] === 'true' : value === true;
   const border = error ? 'border-bad' : 'border-line';
-  const hint = f.kind === 'lines' ? 'One per line' : f.kind === 'json' ? 'JSON' : f.kind === 'datetime' ? 'ISO date-time, e.g. 2026-01-31T09:00:00.000Z' : null;
-  const wide = ['textarea', 'json', 'lines', 'multiselect'].includes(f.kind);
+  const hint = f.kind === 'lines' ? 'One per line'
+    : f.kind === 'paragraphs' ? 'Separate entries with a line containing only ---'
+    : f.kind === 'json' ? 'JSON'
+    : f.kind === 'datetime' ? 'ISO date-time, e.g. 2026-01-31T09:00:00.000Z' : null;
+  const wide = ['textarea', 'json', 'lines', 'paragraphs', 'multiselect'].includes(f.kind);
 
   let input;
   switch (f.kind) {
@@ -63,13 +66,14 @@ function Field({ f, value, submitted, error }: { f: FieldDef; value: unknown; su
     }
     case 'textarea':
     case 'lines':
+    case 'paragraphs':
     case 'json':
       input = (
         <textarea
           id={id}
           name={f.name}
           defaultValue={text}
-          rows={f.kind === 'json' ? 6 : 4}
+          rows={f.kind === 'json' ? 8 : f.kind === 'paragraphs' ? 12 : f.kind === 'textarea' ? 6 : 4}
           spellCheck={f.kind !== 'json'}
           className={cx(control, border, f.kind === 'json' && 'font-mono text-xs')}
         />

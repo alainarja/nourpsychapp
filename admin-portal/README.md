@@ -15,7 +15,7 @@ No database setup is needed. Without `MONGODB_URI`, the server starts an **in-me
 Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` / `demo123`.
 <http://localhost:3000/api/health> shows the database mode and the record count per collection.
 
-## What's in the portal (Phases 1–2)
+## What's in the portal (Phases 1–3)
 
 - **Sign-in** for admins only. Sessions live in MongoDB (`adminSessions`, 12 h), so suspending an admin ends their access immediately. Five failed attempts lock an email for 15 minutes.
 - **Dashboard**: accounts by role, upcoming sessions, orders, open reports, items that need attention.
@@ -28,6 +28,12 @@ Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` /
 - **Organizations** (`/organizations`): plan and seats, members (adding an email that already has a client account links it and starts coverage), and the provider network (approved therapists only).
 - **Every account**: suspend / restore (the user is notified), delete with everything it owns. Deletion is blocked while sessions are still upcoming, removes the person from org networks and recalculates therapist ratings.
 - Domain logic lives in `lib/services/` and takes the database and acting user explicitly, so the mobile API (Phase 5) reuses it.
+- **Content** (`/content`): everything the app used to hard-code, editable without a release.
+  - **Consents** are versioned: edit a draft, publish it (the old version is retired, never changed), optionally ask everyone to accept again.
+  - **Crisis lines** per country, **promo codes**, **assessments**, **note templates** (`{{placeholders}}`) and **Mirror replies**, edited in the data browser with extra validation.
+- **Settings** (`/settings`): platform fee, marketplace commission, default country, Mirror crisis phrases (with a message tester), and the matching vocabulary shared by therapist profiles and the Find My Match quiz.
+- **Marketplace** (`/marketplace`): products with sales and seats left; hide or list again.
+- **App API so far:** `GET /api/v1/content?country=LB&role=client` (all of the above, public) and `POST /api/v1/promo-codes/check`.
 - **Audit log** (`/audit`): every create / update / delete with a field-level diff, and every sign-in attempt. Each record page shows its own history.
 
 | Setting (`.env.local`, see `.env.example`) | Effect |
@@ -52,7 +58,8 @@ app/login            admin sign-in
 app/(portal)         signed-in pages: dashboard, therapists, clients, organizations, data browser, audit log
 app/actions          server actions (sign in/out, records, people)
 lib/services         domain logic shared by portal and API: therapists, accounts, organizations, setup codes
-lib/people           therapist vocabulary (matches the app's Find My Match) and form parsing
+lib/people           People form parsing and fixed option lists
+lib/content          default content (from the app's src/data) and Content/Settings form parsing
 lib/auth             credential check + lockout, database-backed sessions, requireAdmin()
 lib/admin            portal data access (every function re-checks the session and writes the audit log),
                      collection config, schema-driven form fields
@@ -60,6 +67,7 @@ lib/audit.ts         audit log writes, diffs, queries
 components/          UI pieces (tables, forms, audit list)
 app/api/health       GET  database status
 app/api/dev/reset    POST reload demo data (local in-memory database only)
+app/api/v1           the app's API (Phase 3: content, promo-code check)
 lib/schemas/         zod schema per collection (22), the single source of truth for record shapes
 lib/db/client.ts     connection: MONGODB_URI or in-memory fallback
 lib/db/seed.ts       loads ../src/db/seed-data (@day / @iso / @hash tokens, argon2 passwords)

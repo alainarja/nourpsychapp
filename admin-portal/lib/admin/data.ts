@@ -31,6 +31,8 @@ const sanitize = <T extends Record<string, unknown>>(row: T): T => {
 export function assertBrowsable(name: string): CollectionName {
   if (!isCollection(name)) throw new NotFoundError('collection', name);
   if (COLLECTION_CONFIG[name].restricted) throw new ForbiddenError(`${COLLECTION_CONFIG[name].label} are restricted.`);
+  const managed = COLLECTION_CONFIG[name].managedAt;
+  if (managed) throw new ForbiddenError(`${COLLECTION_CONFIG[name].label} are edited on the ${managed.label} page.`);
   return name;
 }
 

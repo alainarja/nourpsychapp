@@ -17,6 +17,12 @@ export async function ensureIndexes(db: Db) {
     db.collection('reviews').createIndex({ proId: 1 }),
     db.collection('orders').createIndex({ productId: 1, buyerId: 1 }),
     db.collection('reports').createIndex({ status: 1 }),
+    // Content (Phase 3)
+    db.collection('promoCodes').createIndex({ code: 1 }, { unique: true }),
+    db.collection('consentDocuments').createIndex({ key: 1, version: 1 }, { unique: true }),
+    // At most one published version per consent document.
+    db.collection('consentDocuments').createIndex({ key: 1 }, { unique: true, partialFilterExpression: { status: 'published' } }),
+    db.collection('crisisLines').createIndex({ country: 1, order: 1 }),
     // Portal internals
     db.collection('adminSessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }), // MongoDB deletes expired sessions
     db.collection('setupTokens').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),

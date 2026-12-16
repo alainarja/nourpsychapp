@@ -12,7 +12,7 @@ import path from 'node:path';
 import { MongoClient, type Db } from 'mongodb';
 import { ensureIndexes } from './indexes';
 import type { StoredDoc } from './mapping';
-import { seedDatabase } from './seed';
+import { ensureDefaultContent, seedDatabase } from './seed';
 
 export type DbMode = 'uri' | 'memory' | 'memory-persistent';
 
@@ -28,6 +28,8 @@ async function connect(): Promise<Connection> {
     const client = await new MongoClient(uri).connect();
     const db = client.db(DB_NAME);
     await ensureIndexes(db);
+    const added = await ensureDefaultContent(db);
+    if (added.length) console.log(`[db] default content added: ${added.join(', ')}`);
     return { client, db, mode: 'uri', stop: () => client.close() };
   }
 
@@ -52,6 +54,8 @@ async function connect(): Promise<Connection> {
     const counts = await seedDatabase(db);
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     console.log(`[db] in-memory MongoDB seeded with ${total} demo records`);
+  } else {
+    await ensureDefaultContent(db); // a database persisted before Phase 3 gets the new content
   }
 
   return {

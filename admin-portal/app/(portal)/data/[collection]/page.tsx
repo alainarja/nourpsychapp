@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { Cell } from '@/components/cell';
 import { Button, Card, EmptyState, LinkButton, Notice, PageHeader, Skeleton, cx } from '@/components/ui';
@@ -29,6 +29,7 @@ async function CollectionList({ params, searchParams }: { params: Promise<{ coll
   const config = COLLECTION_CONFIG[collection];
   const back = { href: '/data', label: 'Data' };
 
+  if (config.managedAt) redirect(config.managedAt.href);
   if (config.restricted) {
     return (
       <>

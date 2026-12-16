@@ -18,6 +18,7 @@ type JsonSchema = {
   const?: string;
   anyOf?: JsonSchema[];
   items?: JsonSchema;
+  'x-widget'?: 'textarea' | 'paragraphs'; // set with .meta() in lib/schemas/content.ts
   properties?: Record<string, JsonSchema>;
   required?: string[];
 };
@@ -48,6 +49,7 @@ function fieldFrom(name: string, prop: JsonSchema, required: boolean): FieldDef 
   }
   const base = { name, label: labelize(name), required: required && !nullable, nullable };
 
+  if (s['x-widget'] === 'paragraphs') return { ...base, kind: 'paragraphs' };
   if (s.const !== undefined) return { ...base, kind: 'const', constValue: String(s.const) };
   if (s.enum) return { ...base, kind: 'select', options: s.enum };
   if (type === 'boolean') return { ...base, kind: base.required ? 'boolean' : 'tristate' };
@@ -57,7 +59,7 @@ function fieldFrom(name: string, prop: JsonSchema, required: boolean): FieldDef 
     if (s.format === 'date') return { ...base, kind: 'date' };
     if (s.format === 'date-time') return { ...base, kind: 'datetime' };
     if (s.pattern === '^([01]\\d|2[0-3]):[0-5]\\d$') return { ...base, kind: 'time' };
-    return { ...base, kind: LONG_TEXT.has(name) ? 'textarea' : 'text' };
+    return { ...base, kind: LONG_TEXT.has(name) || s['x-widget'] === 'textarea' ? 'textarea' : 'text' };
   }
   if (type === 'array' && s.items?.enum) return { ...base, kind: 'multiselect', options: s.items.enum };
   if (type === 'array' && s.items?.type === 'string' && !s.items.format && !s.items.pattern) return { ...base, kind: 'lines' };
@@ -115,6 +117,9 @@ export function parseForm(fields: FieldDef[], form: FormData): ParseResult {
         else errors[f.name] = 'Enter a number';
         break;
       }
+      case 'paragraphs':
+        values[f.name] = raw.replace(/\r\n/g, '\n').split(/\n\s*---\s*\n/).map((p) => p.trim()).filter(Boolean);
+        break;
       case 'lines':
         values[f.name] = raw.split('\n').map((l) => l.trim()).filter(Boolean);
         break;

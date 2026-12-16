@@ -115,7 +115,14 @@ Covers everything the app's admin area does today, plus full create/edit/delete.
 
 **Done when:** every admin action in the app's admin tabs can also be done in the portal.
 
-### Phase 3 — Content & catalog
+### Phase 3 — Content & catalog ✅ done
+
+Built as planned. Notes:
+- The app reads everything from `GET /api/v1/content` (public, no personal data, ETag). Promo codes are checked with `POST /api/v1/promo-codes/check`. The app starts using both in Phase 6.
+- Note templates now use placeholders (`{{clientName}}`, `{{plan|fallback}}`) instead of code, so the app needs a small renderer in Phase 6.
+- Mirror's goal-setting turns stay in the app's code; only topic rules, crisis phrases and fallbacks moved.
+- Default content is added to any database whose content collections are empty (including Atlas), so production starts with the same texts as the app.
+- Open questions for the client: whether therapists can publish marketplace products without review, and the commission rate (still "to be confirmed").
 
 Move hard-coded content into the database so admins can edit it without an app release.
 - **Marketplace products** (workshops live/recorded, digital resources): CRUD, publish/unpublish, seats, pricing.

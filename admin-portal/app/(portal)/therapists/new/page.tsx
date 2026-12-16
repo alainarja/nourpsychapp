@@ -1,6 +1,8 @@
+import { Suspense } from 'react';
 import { saveTherapist } from '@/app/actions/people';
 import { TherapistForm } from '@/components/people-forms';
-import { Card, PageHeader } from '@/components/ui';
+import { Card, PageHeader, Skeleton } from '@/components/ui';
+import { matchingVocabulary } from '@/lib/admin/content';
 
 export const metadata = { title: 'Add therapist' };
 
@@ -13,8 +15,14 @@ export default function NewTherapistPage() {
         back={{ href: '/therapists', label: 'Therapists' }}
       />
       <Card className="p-5">
-        <TherapistForm action={saveTherapist.bind(null, null)} />
+        <Suspense fallback={<Skeleton className="h-[40rem]" />}>
+          <NewTherapistForm />
+        </Suspense>
       </Card>
     </>
   );
+}
+
+async function NewTherapistForm() {
+  return <TherapistForm action={saveTherapist.bind(null, null)} vocab={await matchingVocabulary()} />;
 }

@@ -34,6 +34,16 @@ const EVENT_LABEL: Record<string, { label: string; tone: 'ok' | 'bad' | 'warn' |
   'organization.member_reactivated': { label: 'Member reactivated', tone: 'ok' },
   'client.linked_to_organization': { label: 'Coverage started', tone: 'ok' },
   'client.unlinked_from_organization': { label: 'Coverage ended', tone: 'warn' },
+  'consent.draft_created': { label: 'Draft started', tone: 'neutral' },
+  'consent.draft_updated': { label: 'Draft edited', tone: 'neutral' },
+  'consent.draft_discarded': { label: 'Draft discarded', tone: 'bad' },
+  'consent.published': { label: 'Published', tone: 'ok' },
+  'consent.retired': { label: 'Replaced', tone: 'neutral' },
+  'settings.platform_updated': { label: 'Settings changed', tone: 'navy' },
+  'settings.mirror_updated': { label: 'Mirror safety changed', tone: 'warn' },
+  'settings.matching_updated': { label: 'Matching changed', tone: 'navy' },
+  'product.published': { label: 'Listed', tone: 'ok' },
+  'product.hidden': { label: 'Hidden', tone: 'warn' },
 };
 
 const show = (v: unknown) => {
@@ -47,7 +57,7 @@ function Target({ e }: { e: AuditEntry }) {
   const config = isCollection(e.collection) ? COLLECTION_CONFIG[e.collection] : null;
   const label = `${config?.singular ?? e.collection} ${e.summary ? `“${e.summary}”` : e.recordId}`;
   const linkable = config && !config.restricted && e.action !== 'delete';
-  const href = e.collection === 'users' ? `/people/${e.recordId}` : `/data/${e.collection}/${e.recordId}`;
+  const href = e.collection === 'users' ? `/people/${e.recordId}` : config?.managedAt ? config.managedAt.href : `/data/${e.collection}/${e.recordId}`;
   return linkable ? (
     <Link href={href} className="text-navy hover:underline">{label}</Link>
   ) : (
