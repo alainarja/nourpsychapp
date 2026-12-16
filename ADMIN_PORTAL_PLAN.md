@@ -1,0 +1,174 @@
+# Shift & Thrive — Admin Portal & API Plan
+
+A **Next.js** web app that does two jobs:
+
+1. **Admin portal:** a web UI where platform admins view, add, edit and remove data.
+2. **Backend API:** the mobile app (this Expo repo) stops using its on-device AsyncStorage database and reads and writes through this API instead.
+
+Both run on **MongoDB**. Until a real database exists, the portal starts an **in-memory MongoDB** (`mongodb-memory-server`) and loads it with the app's existing demo data. Switching to a real database later means setting one environment variable.
+
+---
+
+## 1. Architecture
+
+```
+┌──────────────────────┐        HTTPS / JSON         ┌───────────────────────────────────┐
+│  Expo app (mobile)   │ ──────────────────────────▶ │  Next.js (admin-portal/)          │
+│  src/db/api.js       │   /api/v1/*  (JWT bearer)   │                                   │
+└──────────────────────┘                             │  app/(portal)/*   admin UI pages  │
+                                                     │  app/api/v1/*     mobile API      │
+┌──────────────────────┐   cookie session            │  lib/services/*   business rules  │
+│  Admin in a browser  │ ──────────────────────────▶ │  lib/db/*         Mongo access    │
+└──────────────────────┘   server actions            └─────────────────┬─────────────────┘
+                                                                       │ MONGODB_URI
+                                                     ┌─────────────────▼─────────────────┐
+                                                     │ dev:  mongodb-memory-server        │
+                                                     │ prod: MongoDB Atlas                │
+                                                     └───────────────────────────────────┘
+```
+
+**Key rule:** the admin UI and the mobile API share **one service layer** (`lib/services`). Business rules live in one place: booking clashes, verification, refunds, coverage counting and notifications. Today they are spread across screens and `src/db/actions.js`.
+
+### Recommended stack
+
+| Concern | Choice | Why |
+|---|---|---|
+| Framework | Next.js (latest stable at scaffold time), App Router, TypeScript | One deployable unit: UI + API |
+| DB driver | Official `mongodb` driver (no Mongoose) | Thin, and the data is already plain JSON documents |
+| Validation | `zod` schema per collection | Shared by forms, API input and seeding |
+| Local DB | `mongodb-memory-server` (a real `mongod` binary, not a mock) | Real Mongo queries and indexes. Can persist to `.data/` between restarts |
+| Admin auth | Cookie session (`iron-session` or Auth.js credentials) | Simple. Admins only |
+| Mobile auth | JWT access + refresh token | Stateless, works from the app |
+| Passwords | `argon2` (or `bcrypt`) | Replaces the placeholder hash |
+| UI | Tailwind + shadcn/ui, TanStack Table for data grids | Fast CRUD screens |
+| Tests | Vitest + memory server (API/services), Playwright (portal smoke) | Tests run against real Mongo semantics |
+
+### Repo layout
+
+Put the portal in this repo as a sibling folder, so it can read `src/db/seed-data/*.json` directly:
+
+```
+shiftandthrive/
+  src/                  Expo app (unchanged until Phase 6)
+  admin-portal/         Next.js app
+    app/(auth)/login
+    app/(portal)/...    admin pages
+    app/api/v1/...      mobile API routes
+    lib/db/             client.ts (memory-server fallback), collections.ts, indexes.ts
+    lib/schemas/        zod schemas, one per collection
+    lib/services/       domain logic (port of src/db/actions.js + AuthContext)
+    scripts/seed.ts     loads ../src/db/seed-data with resolveTokens rules
+```
+
+### How the "simulated Mongo" works
+
+`lib/db/client.ts`:
+- `MONGODB_URI` set → connect to it (Atlas or a local Docker `mongo`).
+- Not set (dev) → start `mongodb-memory-server` once and reuse it across hot reloads (cached on `globalThis`). On the first start it seeds from `src/db/seed-data`.
+- `DB_PERSIST=1` → the memory server keeps its files in `admin-portal/.data/`, so edits survive restarts.
+- `npm run db:reset` wipes the database and reseeds it, like the app's "Reset demo data".
+
+---
+
+## 2. Phases
+
+Each phase ends with something runnable and demoable.
+
+### Phase 0 — Foundations ✅ done
+
+Decisions taken: portal lives in `admin-portal/` in this repo, one Next.js app for portal + API, Vercel + Atlas, single admin role.
+
+- Scaffold `admin-portal/` (Next.js, TS, Tailwind, ESLint) and check the installed version's docs.
+- `lib/db/client.ts` with the memory-server fallback described above. Add a `GET /api/health` that reports DB mode (memory / atlas) and collection counts.
+- Seed script: port `resolveTokens()` (`@day`, `@iso`, `@hash`) and hash passwords with argon2. Store `id` as `_id`.
+- zod schemas for all 22 collections, based on the seed JSON and the data model in `PLAN.md`.
+- Indexes: `users.email` (unique); `appointments {proId,date,time}` (unique, partial: status ≠ cancelled); `messages.threadId`; `notifications {userId,read}`.
+- Generic repository helpers: `list` (filter, sort, paginate), `get`, `create`, `update`, `remove`. Every write goes through zod.
+
+**Done when:** `npm run dev` starts with an in-memory DB that holds the demo data, and `/api/health` shows the counts.
+
+### Phase 1 — Admin auth & portal shell
+
+- Login page (the admin users from the seed: `admin@demo.com`), cookie session, sign-out.
+- Middleware that protects every `(portal)` route. Optional 2FA code step (`123456` in dev).
+- Layout: sidebar, top bar, breadcrumb.
+- Reusable **DataTable** (search, filter, sort, pagination) and **RecordForm** (built from the zod schema).
+- **Audit log** collection: who changed what and when, written on every admin write. Add it now because every later phase relies on it.
+- Dashboard: counts that match the app's admin home (users by role, pending verifications, open reports, appointments, orders).
+
+**Done when:** an admin can sign in, see the live dashboard and sign out. Non-admins are rejected.
+
+### Phase 2 — People: users, professionals, organizations
+
+Covers everything the app's admin area does today, plus full create/edit/delete.
+- **Users:** list/filter by role or status. Detail with edit, suspend/restore, reset password, force email-verified, delete (with the full cascade the app's `deleteAccount` misses: orders, products, reports, org `proIds`, rating recalculation).
+- **Professionals:** profile fields (type, title, license, price, session length, specialties, languages, availability, cancellation policy). **Verification queue** with document review, approve / reject (with reason) / revoke. Each decision notifies the pro.
+- **Organizations:** plan, seats, sessions per member, provider network (`proIds`), **members** (invite, deactivate, sessions used).
+
+**Done when:** every admin action in the app's admin tabs can also be done in the portal.
+
+### Phase 3 — Content & catalog
+
+Move hard-coded content into the database so admins can edit it without an app release.
+- **Marketplace products** (workshops live/recorded, digital resources): CRUD, publish/unpublish, seats, pricing.
+- **App content** now in `src/data/`: assessments, consent texts (versioned, because users accept a specific version), note templates, Mirror replies, match-quiz questions.
+- **Settings:** crisis numbers per country (currently fixed to Lebanon), promo codes (currently only `THRIVE10`), platform fee, commission rate.
+
+**Done when:** editing a consent text or promo code in the portal changes what the API returns.
+
+### Phase 4 — Operations, money & moderation
+
+- **Appointments:** list by date/pro/client/status. Cancel, reschedule (keep the payment link), mark completed.
+- **Payments:** orders and session payments, **refunds** (the app has none today), employer coverage given back on cancellation.
+- **Payouts:** pending/paid, IBAN on file (masked), mark as paid.
+- **Reviews:** hide/restore, edit pro replies, automatic rating recalculation.
+- **Reports / moderation queue:** resolve or dismiss with a note, and jump to the target.
+- **Notifications:** send a broadcast to a role, an org or one user. Message templates.
+
+**Done when:** an admin can handle a refund request and a moderation report from start to finish.
+
+### Phase 5 — Mobile API (`/api/v1`)
+
+The service layer gets a public, authenticated JSON API shaped around the app's screens.
+- **Auth:** sign-up, sign-in, refresh, 2FA, verify email, password reset, change password, delete account (port of `AuthContext.js`). Codes stay `123456` in dev.
+- **Endpoints** following `src/db/actions.js`: appointments (book / cancel / reschedule), messages, reviews, notifications, purchases, moods/goals/journey, medications and adherence, notes and prescriptions (pros only), org dashboard (aggregated and anonymised).
+- **Server-side permissions:** every query is scoped to the caller (client sees their own records, pro sees their clients, org sees aggregates only).
+- **Fixes from the audit, done on the server:**
+  - only verified, non-suspended pros are listed and bookable
+  - reschedule keeps the payment and sends one "rescheduled" notification
+  - suspension ends active sessions
+  - notification preferences are respected
+  - messaging requires a booking
+- Contract tests (Vitest + memory server) for every endpoint.
+
+**Important:** the app currently downloads **whole collections** (`useCollection('users')` in 24 places, `appointments` in 13). That can't continue with a real API: it would expose every user's data. Endpoints must return **scoped, purpose-built** results (e.g. `GET /pros?specialty=…`, `GET /me/appointments`).
+
+**Done when:** every app flow has a tested endpoint.
+
+### Phase 6 — Connect the Expo app
+
+- `EXPO_PUBLIC_API_URL` set → the app uses `src/db/api.js` (fetch client + token storage). Not set → the current offline mode keeps working.
+- Replace whole-collection reads screen by screen with the scoped endpoints, using React Query for caching and refresh. Do it one role area at a time: client → pro → org → admin.
+- Swap `AuthContext` internals for API calls. Store tokens in `expo-secure-store`.
+- Loading, error and offline states on screens that until now never waited for data.
+- Device testing: the phone reaches the dev server by the PC's **LAN IP**, not `localhost`.
+
+**Done when:** an edit made in the portal shows up in the app, and the reverse.
+
+### Phase 7 — Real MongoDB & production hardening
+
+- MongoDB Atlas cluster (region and tier depend on the compliance decision in `PLAN.md` §4). Encryption at rest, backups, indexes applied.
+- Deploy the portal (Vercel or similar) with secrets in env vars.
+- Rate limiting on auth endpoints, CORS limited to the app, security headers.
+- Restrict access to **sensitive clinical data** (therapy notes, messages, Mirror chats, prescriptions). Admins should not see their content by default; access needs a reason and is audit-logged.
+- Monitoring/logging (e.g. Sentry), plus a data export endpoint for privacy requests.
+- Later: integrations from `PLAN.md` §5 (payments, video, push/email/SMS, file storage, AI).
+
+---
+
+## 3. Decisions needed (recommendations in bold)
+
+1. **Same repo (`admin-portal/` folder)** or a separate repo?
+2. **One Next.js app for both portal and API**, or split the API out later if needed?
+3. Hosting target: **Vercel** + Atlas, or a single VPS?
+4. Admin roles: one **admin** role for now, or super-admin / support / finance from the start?

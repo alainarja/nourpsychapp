@@ -1,0 +1,47 @@
+import type { z } from 'zod';
+import {
+  appointmentSchema, assessmentSchema, chatSchema, clinicalProfileSchema, favoriteSchema, goalSchema,
+  medicationSchema, medLogSchema, medReminderSchema, moodSchema, noteSchema, prescriptionSchema, reviewSchema,
+} from './care';
+import { orderSchema, paymentMethodSchema, payoutSchema, productSchema } from './commerce';
+import { messageSchema, notificationSchema, reportSchema } from './comms';
+import { orgMemberSchema, userSchema } from './people';
+
+// One entry per MongoDB collection. Names match the app's AsyncStorage collections 1:1.
+export const schemas = {
+  users: userSchema,
+  orgMembers: orgMemberSchema,
+  appointments: appointmentSchema,
+  reviews: reviewSchema,
+  notes: noteSchema,
+  assessments: assessmentSchema,
+  medications: medicationSchema,
+  prescriptions: prescriptionSchema,
+  clinicalProfiles: clinicalProfileSchema,
+  medLogs: medLogSchema,
+  medReminders: medReminderSchema,
+  moods: moodSchema,
+  goals: goalSchema,
+  chats: chatSchema,
+  favorites: favoriteSchema,
+  products: productSchema,
+  orders: orderSchema,
+  paymentMethods: paymentMethodSchema,
+  payouts: payoutSchema,
+  messages: messageSchema,
+  notifications: notificationSchema,
+  reports: reportSchema,
+} as const;
+
+export type CollectionName = keyof typeof schemas;
+export type Doc<C extends CollectionName> = z.infer<(typeof schemas)[C]>;
+
+export const COLLECTIONS = Object.keys(schemas) as CollectionName[];
+
+export const isCollection = (name: string): name is CollectionName => name in schemas;
+
+export * from './common';
+export * from './people';
+export * from './care';
+export * from './commerce';
+export * from './comms';

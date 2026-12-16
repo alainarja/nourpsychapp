@@ -1,0 +1,88 @@
+// Loads the mobile app's demo data (src/db/seed-data/*.json) into MongoDB.
+// Same token rules as the app's src/db/seed.js, except passwords get a real argon2 hash.
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { Db } from 'mongodb';
+import { COLLECTIONS, isCollection, schemas } from '../schemas';
+import { hashPassword } from '../password';
+import { toMongo, type StoredDoc } from './mapping';
+
+export const SEED_DIR = process.env.SEED_DATA_DIR ?? path.resolve(/* turbopackIgnore: true */ process.cwd(), '..', 'src', 'db', 'seed-data');
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const dateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (d: Date, n: number) => {
+  const r = new Date(d);
+  r.setDate(r.getDate() + n);
+  return r;
+};
+
+//   "@day:-3"        -> date key 3 days ago        ('YYYY-MM-DD')
+//   "@iso:-2:10:00"  -> ISO timestamp 2 days ago at 10:00 local time
+//   "@hash:demo123"  -> argon2 hash of "demo123"
+export async function resolveTokens(value: unknown, today = new Date(), hashes = new Map<string, Promise<string>>()): Promise<unknown> {
+  if (Array.isArray(value)) return Promise.all(value.map((v) => resolveTokens(v, today, hashes)));
+  if (value && typeof value === 'object') {
+    const entries = await Promise.all(Object.entries(value).map(async ([k, v]) => [k, await resolveTokens(v, today, hashes)] as const));
+    return Object.fromEntries(entries);
+  }
+  if (typeof value !== 'string' || value[0] !== '@') return value;
+
+  const [kind, ...rest] = value.slice(1).split(':');
+  if (kind === 'day') return dateKey(addDays(today, Number(rest[0])));
+  if (kind === 'iso') {
+    const d = addDays(today, Number(rest[0]));
+    d.setHours(Number(rest[1] ?? 0), Number(rest[2] ?? 0), 0, 0);
+    return d.toISOString();
+  }
+  if (kind === 'hash') {
+    const plain = rest.join(':');
+    if (!hashes.has(plain)) hashes.set(plain, hashPassword(plain)); // hash each demo password once
+    return hashes.get(plain);
+  }
+  return value;
+}
+
+// Reads every <collection>.json, resolves tokens and validates each record against its schema.
+export async function loadSeedData(dir = SEED_DIR, today = new Date()) {
+  const files = (await readdir(/* turbopackIgnore: true */ dir)).filter((f) => f.endsWith('.json'));
+  const data: Partial<Record<(typeof COLLECTIONS)[number], Record<string, unknown>[]>> = {};
+  const problems: string[] = [];
+
+  for (const file of files) {
+    const name = file.replace(/\.json$/, '');
+    if (!isCollection(name)) {
+      problems.push(`${file}: no schema registered for collection "${name}"`);
+      continue;
+    }
+    const raw = JSON.parse(await readFile(/* turbopackIgnore: true */ path.join(dir, file), 'utf8'));
+    const rows = (await resolveTokens(raw, today)) as Record<string, unknown>[];
+    const seededAt = today.toISOString();
+    data[name] = rows.map((input) => {
+      const row: Record<string, unknown> = { createdAt: seededAt, ...input }; // some seed files omit createdAt
+      const parsed = schemas[name].safeParse(row);
+      if (!parsed.success) {
+        problems.push(`${name}/${row.id}: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);
+        return row;
+      }
+      return parsed.data as Record<string, unknown>;
+    });
+  }
+  if (problems.length) throw new Error(`Seed data failed validation:\n  ${problems.join('\n  ')}`);
+  return data;
+}
+
+// Wipes every known collection and loads the demo data.
+export async function seedDatabase(db: Db, dir = SEED_DIR) {
+  const data = await loadSeedData(dir);
+  const counts: Record<string, number> = {};
+  for (const name of COLLECTIONS) {
+    const col = db.collection<StoredDoc>(name);
+    await col.deleteMany({});
+    const rows = data[name] ?? [];
+    if (rows.length) await col.insertMany(rows.map(toMongo));
+    counts[name] = rows.length;
+  }
+  await db.collection<StoredDoc>('_meta').updateOne({ _id: 'seed' }, { $set: { seededAt: new Date().toISOString() } }, { upsert: true });
+  return counts;
+}
