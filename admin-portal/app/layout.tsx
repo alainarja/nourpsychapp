@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Shift & Thrive Admin",
+  title: { default: "Shift & Thrive Admin", template: "%s · Shift & Thrive Admin" },
   description: "Admin portal and API for the Shift & Thrive app",
 };
 
@@ -23,7 +23,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col bg-page text-ink">{children}</body>
     </html>
   );
 }

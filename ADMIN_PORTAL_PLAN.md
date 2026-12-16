@@ -87,7 +87,9 @@ Decisions taken: portal lives in `admin-portal/` in this repo, one Next.js app f
 
 **Done when:** `npm run dev` starts with an in-memory DB that holds the demo data, and `/api/health` shows the counts.
 
-### Phase 1 — Admin auth & portal shell
+### Phase 1 — Admin auth & portal shell ✅ done
+
+Built as planned, with these differences: sessions are stored in MongoDB (not iron-session) so they can be revoked; the UI uses small in-house Tailwind components instead of shadcn/TanStack (no extra dependencies, server-rendered tables); the 2FA step is deferred to Phase 7 (real TOTP instead of a fixed demo code); clinical/personal collections are blocked from the generic data browser from the start.
 
 - Login page (the admin users from the seed: `admin@demo.com`), cookie session, sign-out.
 - Middleware that protects every `(portal)` route. Optional 2FA code step (`123456` in dev).
@@ -102,7 +104,12 @@ Decisions taken: portal lives in `admin-portal/` in this repo, one Next.js app f
 
 Covers everything the app's admin area does today, plus full create/edit/delete.
 - **Users:** list/filter by role or status. Detail with edit, suspend/restore, reset password, force email-verified, delete (with the full cascade the app's `deleteAccount` misses: orders, products, reports, org `proIds`, rating recalculation).
-- **Professionals:** profile fields (type, title, license, price, session length, specialties, languages, availability, cancellation policy). **Verification queue** with document review, approve / reject (with reason) / revoke. Each decision notifies the pro.
+- **Professionals are onboarded by the admin** (no self sign-up for now):
+  - **Add therapist** form: name, email, psychologist/psychiatrist, title, license, profile (about, specialties, languages, modalities, age groups, gender, location), pricing, session length, session types, availability, cancellation policy.
+  - The admin vetted them, so the account is created **verified**. License documents can still be attached for the record.
+  - The account starts with **no password**. The portal generates a one-time **setup code/link** (valid 7 days) that the admin sends to the therapist (copy button; email delivery comes in Phase 7). The therapist sets their password on first sign-in in the app.
+  - Edit, deactivate/suspend, re-send setup code, delete.
+  - The existing self-submission **verification queue** stays available for later, but is not the main path.
 - **Organizations:** plan, seats, sessions per member, provider network (`proIds`), **members** (invite, deactivate, sessions used).
 
 **Done when:** every admin action in the app's admin tabs can also be done in the portal.
@@ -130,7 +137,7 @@ Move hard-coded content into the database so admins can edit it without an app r
 ### Phase 5 — Mobile API (`/api/v1`)
 
 The service layer gets a public, authenticated JSON API shaped around the app's screens.
-- **Auth:** sign-up, sign-in, refresh, 2FA, verify email, password reset, change password, delete account (port of `AuthContext.js`). Codes stay `123456` in dev.
+- **Auth:** sign-up (clients and organizations only; the API rejects `role: pro`), first sign-in with a setup code (sets the password), sign-in, refresh, 2FA, verify email, password reset, change password, delete account (port of `AuthContext.js`). Codes stay `123456` in dev.
 - **Endpoints** following `src/db/actions.js`: appointments (book / cancel / reschedule), messages, reviews, notifications, purchases, moods/goals/journey, medications and adherence, notes and prescriptions (pros only), org dashboard (aggregated and anonymised).
 - **Server-side permissions:** every query is scoped to the caller (client sees their own records, pro sees their clients, org sees aggregates only).
 - **Fixes from the audit, done on the server:**
@@ -150,6 +157,7 @@ The service layer gets a public, authenticated JSON API shaped around the app's 
 - `EXPO_PUBLIC_API_URL` set → the app uses `src/db/api.js` (fetch client + token storage). Not set → the current offline mode keeps working.
 - Replace whole-collection reads screen by screen with the scoped endpoints, using React Query for caching and refresh. Do it one role area at a time: client → pro → org → admin.
 - Swap `AuthContext` internals for API calls. Store tokens in `expo-secure-store`.
+- **Remove therapist self sign-up from the app** (the "I'm a professional" path on the welcome screen and `pro-welcome`). Therapists sign in with the account the admin created, using the setup code to choose a password.
 - Loading, error and offline states on screens that until now never waited for data.
 - Device testing: the phone reaches the dev server by the PC's **LAN IP**, not `localhost`.
 

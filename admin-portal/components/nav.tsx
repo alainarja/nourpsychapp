@@ -1,0 +1,49 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { Suspense } from 'react';
+import { cx } from './ui';
+
+const ITEMS = [
+  { href: '/', label: 'Dashboard', match: (p: string) => p === '/' },
+  { href: '/data', label: 'Data', match: (p: string) => p.startsWith('/data') },
+  { href: '/audit', label: 'Audit log', match: (p: string) => p.startsWith('/audit') },
+];
+
+function NavLinks({ pathname }: { pathname: string | null }) {
+  return (
+    <nav className="flex gap-1 md:flex-col">
+      {ITEMS.map((item) => {
+        const active = pathname !== null && item.match(pathname);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={active ? 'page' : undefined}
+            className={cx(
+              'rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+              active ? 'bg-navy text-white' : 'text-ink hover:bg-sand',
+            )}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function ActiveNav() {
+  return <NavLinks pathname={usePathname()} />;
+}
+
+// The URL is only known at request time, so the highlighted version streams in;
+// the plain links are part of the static shell.
+export function Nav() {
+  return (
+    <Suspense fallback={<NavLinks pathname={null} />}>
+      <ActiveNav />
+    </Suspense>
+  );
+}
