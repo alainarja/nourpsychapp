@@ -2,6 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Suspense, type ReactNode } from 'react';
 import { signOut } from '@/app/actions/auth';
+import { DemoBanner } from '@/components/demo-mode';
 import { Nav } from '@/components/nav';
 import { Skeleton } from '@/components/ui';
 import { requireAdmin } from '@/lib/auth/session';
@@ -31,7 +32,12 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">
-        <div className="mx-auto max-w-6xl">{children}</div>
+        <div className="mx-auto max-w-6xl">
+          <Suspense fallback={null}>
+            <DemoBanner />
+          </Suspense>
+          {children}
+        </div>
       </main>
     </div>
   );

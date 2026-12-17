@@ -4,6 +4,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { Db } from 'mongodb';
 import type { StoredDoc } from '../db/mapping';
+import { isDemoDb } from '../db/demo';
 import { newId } from '../db/repository';
 import { sendEmail } from '../email/send';
 import { emails } from '../email/templates';
@@ -17,7 +18,8 @@ export const DEV_CODE = '123456';
 
 const codes = (db: Db) => db.collection<AuthCode>('authCodes');
 const hash = (userId: string, code: string) => createHash('sha256').update(`${userId}:${code.trim()}`).digest('hex');
-export const usesDevCodes = () => !process.env.RESEND_API_KEY && process.env.NODE_ENV !== 'production';
+// Demo data uses the dev code too, since its emails are never sent.
+export const usesDevCodes = (db?: Db) => (!!db && isDemoDb(db)) || (!process.env.RESEND_API_KEY && process.env.NODE_ENV !== 'production');
 
 export async function ensureCodeIndexes(db: Db) {
   await Promise.all([
@@ -34,7 +36,7 @@ const SUBJECT: Record<CodePurpose, string> = {
 
 // Creates a code (replacing any earlier one for the same purpose) and emails it. Returns the challenge id.
 export async function sendCode(db: Db, user: StoredDoc, purpose: CodePurpose) {
-  const code = usesDevCodes() ? DEV_CODE : String(randomInt(0, 1_000_000)).padStart(6, '0');
+  const code = usesDevCodes(db) ? DEV_CODE : String(randomInt(0, 1_000_000)).padStart(6, '0');
   await codes(db).deleteMany({ userId: user._id, purpose });
   const id = newId();
   await codes(db).insertOne({ _id: id, userId: user._id, purpose, codeHash: hash(user._id, code), expiresAt: new Date(Date.now() + MINUTES * 60_000), attempts: 0 });

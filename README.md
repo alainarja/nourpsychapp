@@ -43,7 +43,9 @@ Password `demo123` for all of them. Development email codes are always `123456`.
 | Organization | `hr@acme.demo` |
 | Admin (portal only) | `admin@demo.com` |
 
-Restarting the portal's dev server resets the demo data (unless `DB_PERSIST=1`). `npm run db:reset` in `admin-portal/` reloads it without a restart.
+On the real database these accounts exist only while **demo mode** is on (portal → Settings → Demo mode); see [`admin-portal/README.md`](admin-portal/README.md#demo-mode).
+
+With the local in-memory database, restarting the portal's dev server resets the demo data (unless `DB_PERSIST=1`). `npm run db:reset` in `admin-portal/` reloads it without a restart.
 
 ## How the app is organized
 

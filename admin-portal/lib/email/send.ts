@@ -3,6 +3,7 @@
 // emailLog collection with its body and shown on the portal's Emails page.
 // In production only metadata is logged, never the body (it can contain setup codes).
 import type { Db } from 'mongodb';
+import { isDemoDb } from '../db/demo';
 import { newId } from '../db/repository';
 
 export type Email = { to: string; subject: string; text: string; html: string; tag: string; replyTo?: string };
@@ -29,6 +30,12 @@ export async function sendEmail(db: Db, email: Email): Promise<EmailResult> {
   const id = newId();
   const base = { _id: id, at: new Date(), to: email.to, subject: email.subject, tag: email.tag };
   const key = process.env.RESEND_API_KEY;
+
+  // Demo data has made-up addresses: keep its emails on the portal's Emails page.
+  if (isDemoDb(db)) {
+    await emailLog(db).insertOne({ ...base, status: 'logged', text: email.text, html: email.html });
+    return { status: 'logged', id };
+  }
 
   if (!key) {
     if (process.env.NODE_ENV === 'production') {

@@ -6,7 +6,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { cache } from 'react';
-import { getDb } from '../db/client';
+import { getLiveDb } from '../db/client';
 import type { StoredDoc } from '../db/mapping';
 import type { AdminUser } from './credentials';
 
@@ -16,7 +16,8 @@ const SESSION_HOURS = 12;
 type SessionDoc = { _id: string; userId: string; createdAt: Date; expiresAt: Date; ip: string | null; userAgent: string | null };
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
-const sessions = async () => (await getDb()).collection<SessionDoc>('adminSessions');
+// Always the live database, so demo mode never signs an admin out (or lets a demo account in).
+const sessions = async () => (await getLiveDb()).collection<SessionDoc>('adminSessions');
 
 export async function requestMeta() {
   const h = await headers();
@@ -47,7 +48,7 @@ export const getAdmin = cache(async (): Promise<AdminUser | null> => {
   await connection(); // the expiry check below uses the current time: always evaluate per request
   const session = await (await sessions()).findOne({ _id: hashToken(token), expiresAt: { $gt: new Date() } });
   if (!session) return null;
-  const user = await (await getDb()).collection<StoredDoc>('users').findOne({ _id: session.userId });
+  const user = await (await getLiveDb()).collection<StoredDoc>('users').findOne({ _id: session.userId });
   if (!user || user.role !== 'admin' || user.suspended) return null;
   return { id: user._id, name: String(user.name), email: String(user.email) };
 });

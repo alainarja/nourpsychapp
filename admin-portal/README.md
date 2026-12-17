@@ -15,6 +15,32 @@ No database setup is needed. Without `MONGODB_URI`, the server starts an **in-me
 Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` / `demo123`.
 <http://localhost:3000/api/health> shows the database mode and the record count per collection.
 
+### With the real database (MongoDB Atlas)
+
+Put the connection string in `.env.local` (git-ignored; see `.env.example`):
+
+```bash
+MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>/
+MONGODB_DB=shiftandthrive
+```
+
+The database starts empty. Create the first admin, which also adds the indexes and default app content:
+
+```bash
+npm run admin:create -- --email you@example.com --name "Your Name"
+```
+
+It prints a strong password once. `--reset` gives an existing admin a new password and signs them out everywhere. Atlas only accepts connections from the IP addresses listed under **Network Access**, and from a computer whose clock is correct (otherwise: "certificate is not yet valid").
+
+### Demo mode
+
+**Settings → Demo mode** switches the portal and the app to a separate database, `<MONGODB_DB>_demo`, which is filled with the demo data the first time it's used. Live data is never touched; turning it off switches straight back. While it's on:
+- a banner shows on every portal page, and app users are signed out of their real accounts (their tokens live in the other database);
+- the demo accounts work (`bella@demo.com`, `nour@demo.com`, … password `demo123`), sign-in codes are `123456`, and no email is sent (it stays on the Emails page);
+- admins still sign in with their real account: admin sign-in and sessions always use the live database, so `admin@demo.com` can never get into the portal.
+
+**Reset demo data** reloads it with dates relative to today. Every switch is in the audit log.
+
 ## What's in the portal (Phases 1–4)
 
 - **Sign-in** for admins only. Sessions live in MongoDB (`adminSessions`, 12 h), so suspending an admin ends their access immediately. Five failed attempts lock an email for 15 minutes.
@@ -79,6 +105,7 @@ Notification preferences (`notificationPrefs`) are respected for every notificat
 
 | Command | What it does |
 |---|---|
+| `npm run admin:create -- --email … --name …` | Creates a portal admin in the database at `MONGODB_URI` (from `.env.local`) and prints its password once (`--reset` for a new password) |
 | `npm run db:reset` | Reloads the demo data into the running dev server's database. With `MONGODB_URI` set it seeds that database instead (requires `--yes`) |
 | `npm test` | Vitest against a throwaway in-memory MongoDB |
 | `npm run lint` / `npm run typecheck` | ESLint / TypeScript |

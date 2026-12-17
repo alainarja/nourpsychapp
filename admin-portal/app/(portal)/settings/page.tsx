@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { saveMatchingSettings, saveMirrorSettings, savePlatformSettings, testMirror } from '@/app/actions/content';
 import { MatchingSettingsForm, MirrorSettingsForm, MirrorTester, PlatformSettingsForm } from '@/components/content-forms';
+import { DemoModeCard } from '@/components/demo-mode';
 import { HistoryCard } from '@/components/people-ui';
 import { Card, PageHeader, Skeleton } from '@/components/ui';
 import { loadSettings } from '@/lib/admin/content';
@@ -15,13 +16,19 @@ export default function SettingsPage() {
     <>
       <PageHeader title="Settings" description="Platform-wide values the app reads at start-up." />
       <nav className="mb-6 flex flex-wrap gap-2 text-sm" aria-label="Sections">
-        {[['#platform', 'Fees & defaults'], ['#mirror', 'Mirror safety'], ['#matching', 'Matching']].map(([href, label]) => (
+        {[['#platform', 'Fees & defaults'], ['#mirror', 'Mirror safety'], ['#matching', 'Matching'], ['#demo', 'Demo mode']].map(([href, label]) => (
           <a key={href} href={href} className="rounded-full border border-line bg-surface px-3 py-1 text-ink hover:border-tan">{label}</a>
         ))}
       </nav>
       <Suspense fallback={<Skeleton className="h-[48rem]" />}>
         <Sections />
       </Suspense>
+      <section id="demo" className="mt-10 scroll-mt-6">
+        <h2 className="mb-3 text-lg font-semibold text-ink">Demo mode</h2>
+        <Suspense fallback={<Skeleton className="h-40" />}>
+          <DemoModeCard />
+        </Suspense>
+      </section>
     </>
   );
 }

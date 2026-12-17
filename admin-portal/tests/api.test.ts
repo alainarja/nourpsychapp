@@ -2,11 +2,14 @@
 // against an in-memory MongoDB with the demo data; the last test checks no route was left untested.
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { MongoClient, type Db } from 'mongodb';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEV_CODE } from '../lib/api/codes';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { DEV_CODE, usesDevCodes } from '../lib/api/codes';
 import { dispatch, routeTable } from '../lib/api';
 import { issueTokens } from '../lib/api/tokens';
+import { getDb, getLiveDb, isDemoMode, setDemoMode } from '../lib/db/client';
+import { DEMO_DB_NAME, isDemoDb } from '../lib/db/demo';
 import { ensureIndexes } from '../lib/db/indexes';
+import { sendEmail } from '../lib/email/send';
 import { seedDatabase } from '../lib/db/seed';
 import { setSuspended } from '../lib/services/accounts';
 import { todayKey } from '../lib/services/common';
@@ -583,6 +586,33 @@ describe('app screens helpers', () => {
     expect(res.status).toBe(204);
     expect(res.headers.get('access-control-allow-origin')).toBe('http://localhost:8081');
     expect(res.headers.get('access-control-allow-headers')).toContain('authorization');
+  });
+});
+
+describe('demo mode', () => {
+  it('switches the API to a separate demo database and back', async () => {
+    expect(await isDemoMode()).toBe(false);
+    await db.collection('users').insertOne({ _id: 'live_only' as never, role: 'client', name: 'Live', email: 'live@example.com' });
+
+    await setDemoMode(true, 'Test');
+    const demo = await getDb();
+    expect(demo.databaseName).toBe(DEMO_DB_NAME);
+    expect(await demo.collection('users').findOne({ _id: 'live_only' as never })).toBeNull(); // live data stays apart
+    expect(await demo.collection('users').countDocuments({ email: 'bella@demo.com' })).toBe(1); // filled with demo data
+    expect((await getLiveDb()).databaseName).toBe('api'); // admin sign-in still uses the live data
+    const signIn = await call('POST', '/auth/sign-in', { body: { email: 'bella@demo.com', password: 'demo123' } });
+    expect(signIn.status).toBe(200);
+
+    // Demo emails are never sent, and codes are the dev code, even with email configured.
+    vi.stubEnv('RESEND_API_KEY', 're_test');
+    expect(isDemoDb(demo) && usesDevCodes(demo)).toBe(true);
+    expect(usesDevCodes(db)).toBe(false);
+    expect((await sendEmail(demo, { to: 'bella@demo.com', subject: 'Hi', text: 'Hi', html: 'Hi', tag: 'test' })).status).toBe('logged');
+    vi.unstubAllEnvs();
+
+    await setDemoMode(false, 'Test');
+    expect((await getDb()).databaseName).toBe('api');
+    await db.collection('users').deleteOne({ _id: 'live_only' as never });
   });
 });
 

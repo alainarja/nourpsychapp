@@ -204,7 +204,12 @@ Original plan:
 
 **Done when:** an edit made in the portal shows up in the app, and the reverse.
 
-### Phase 7 — Real MongoDB & production hardening
+### Phase 7 — Real MongoDB & production hardening (in progress)
+
+Done so far (18 Dec 2026):
+- Atlas connection string in `admin-portal/.env.local` (never committed). The live database starts **clean**: indexes, default content and one admin from `npm run admin:create` (client decision: no demo users in the live data).
+- **Demo mode** (client request): a switch in Settings moves the portal and the app to a separate demo database. Admin sign-in always uses the live database. Demo emails are never sent; demo codes are `123456`.
+
 
 - MongoDB Atlas cluster (region and tier depend on the compliance decision in `PLAN.md` §4). Encryption at rest, backups, indexes applied.
 - Deploy the portal (Vercel or similar) with secrets in env vars.

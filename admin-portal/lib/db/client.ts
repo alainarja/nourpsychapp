@@ -6,10 +6,16 @@
 //   DB_PERSIST=1      -> the in-memory server keeps its files in .data/mongo, so edits survive restarts.
 //
 // The connection is cached on globalThis so Next.js hot reloads reuse it.
+//
+// Demo mode: the live data stays in MONGODB_DB; demo data lives in a separate database
+// (`<MONGODB_DB>_demo`) on the same server. A switch in the live database (`_meta` → `mode`) decides
+// which one getDb() returns, so the portal and the app API follow it. Admin sign-in and sessions
+// always use the live database (getLiveDb), so admins stay signed in and demo accounts never get in.
 import 'server-only';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { MongoClient, type Db } from 'mongodb';
+import { DEMO_DB_NAME } from './demo';
 import { ensureIndexes } from './indexes';
 import type { StoredDoc } from './mapping';
 import { ensureDefaultContent, seedDatabase } from './seed';
@@ -19,8 +25,13 @@ export type DbMode = 'uri' | 'memory' | 'memory-persistent';
 type Connection = { client: MongoClient; db: Db; mode: DbMode; stop: () => Promise<void> };
 
 const DB_NAME = process.env.MONGODB_DB ?? 'shiftandthrive';
+const MODE_TTL_MS = 5_000; // other server instances pick up a switch within a few seconds
 
-const globalForDb = globalThis as unknown as { __stDb?: Promise<Connection> };
+const globalForDb = globalThis as unknown as {
+  __stDb?: Promise<Connection>;
+  __stDemoDb?: Promise<Db>;
+  __stMode?: { demo: boolean; at: number };
+};
 
 async function connect(): Promise<Connection> {
   const uri = process.env.MONGODB_URI;
@@ -77,6 +88,61 @@ export function getConnection() {
   return globalForDb.__stDb;
 }
 
-export async function getDb() {
+// The live database, whatever the mode. Use for admin sign-in, sessions and the mode switch.
+export async function getLiveDb() {
   return (await getConnection()).db;
+}
+
+type ModeDoc = { _id: string; demo?: boolean; changedAt?: string; changedBy?: string };
+
+export async function isDemoMode() {
+  const cached = globalForDb.__stMode;
+  if (cached && Date.now() - cached.at < MODE_TTL_MS) return cached.demo;
+  const doc = await (await getLiveDb()).collection<ModeDoc>('_meta').findOne({ _id: 'mode' });
+  const demo = doc?.demo === true;
+  globalForDb.__stMode = { demo, at: Date.now() };
+  return demo;
+}
+
+// The demo database, filled with the demo data the first time it is used.
+function getDemoDb() {
+  globalForDb.__stDemoDb ??= (async () => {
+    const { client } = await getConnection();
+    const db = client.db(DEMO_DB_NAME);
+    await ensureIndexes(db);
+    if (!(await db.collection<StoredDoc>('_meta').findOne({ _id: 'seed' }))) {
+      const counts = await seedDatabase(db);
+      console.log(`[db] demo database filled with ${Object.values(counts).reduce((a, b) => a + b, 0)} records`);
+    } else {
+      await ensureDefaultContent(db);
+    }
+    return db;
+  })().catch((err) => {
+    globalForDb.__stDemoDb = undefined;
+    throw err;
+  });
+  return globalForDb.__stDemoDb;
+}
+
+// The database for this request: demo data while demo mode is on, otherwise the live data.
+export async function getDb() {
+  return (await isDemoMode()) ? getDemoDb() : getLiveDb();
+}
+
+export async function getModeInfo() {
+  const doc = await (await getLiveDb()).collection<ModeDoc>('_meta').findOne({ _id: 'mode' });
+  return { demo: doc?.demo === true, changedAt: doc?.changedAt ?? null, changedBy: doc?.changedBy ?? null };
+}
+
+export async function setDemoMode(demo: boolean, changedBy: string) {
+  if (demo) await getDemoDb(); // make sure the demo data exists before anyone is switched to it
+  await (await getLiveDb())
+    .collection<ModeDoc>('_meta')
+    .updateOne({ _id: 'mode' }, { $set: { demo, changedAt: new Date().toISOString(), changedBy } }, { upsert: true });
+  globalForDb.__stMode = { demo, at: Date.now() };
+}
+
+// Reloads the demo data (dates are relative to today, so this also refreshes upcoming sessions).
+export async function resetDemoData() {
+  return seedDatabase(await getDemoDb());
 }
