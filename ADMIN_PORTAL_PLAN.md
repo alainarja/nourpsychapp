@@ -155,7 +155,17 @@ Built as planned. Notes:
 
 **Done when:** an admin can handle a refund request and a moderation report from start to finish.
 
-### Phase 5 — Mobile API (`/api/v1`)
+### Phase 5 — Mobile API (`/api/v1`) ✅ done
+
+Built as planned (endpoint list in `admin-portal/README.md`). Notes:
+- Tokens: 1-hour access token + 30-day rotating refresh token, both stored as hashes. Suspension, deletion and password changes end every session.
+- Bookings and marketplace orders start **not paid** (offline payments). An employer-covered booking claims one plan session atomically and gives it back on cancellation.
+- When a client or therapist cancels, money already received is not refunded automatically; the client files a refund request and an admin handles it.
+- A therapist records payments only for their own sessions and sales, always as "received by the therapist".
+- Organizations get totals only (sessions used, utilization, department totals hidden for groups under 5). They never see who booked, when or with whom.
+- License files can't be uploaded yet: `POST /pro/verification` takes document names. Uploads arrive with file storage (Phase 7).
+- Not built: push notifications (Phase 7), the AI features ("coming soon").
+
 
 The service layer gets a public, authenticated JSON API shaped around the app's screens.
 - **Auth:** sign-up (a therapist sign-up is always created pending approval), first sign-in with a setup code (sets the password), sign-in, refresh, 2FA, verify email, password reset, change password, delete account (port of `AuthContext.js`). Codes stay `123456` in dev.

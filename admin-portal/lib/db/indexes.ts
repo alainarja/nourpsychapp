@@ -1,8 +1,15 @@
 import type { Db } from 'mongodb';
+import { ensureCodeIndexes } from '../api/codes';
+import { ensureTokenIndexes } from '../api/tokens';
 
 // Indexes from PLAN.md §5, plus lookups the API will need. createIndex is idempotent.
 export async function ensureIndexes(db: Db) {
   await Promise.all([
+    ensureTokenIndexes(db),
+    ensureCodeIndexes(db),
+    db.collection('reports').createIndex({ reporterId: 1, targetId: 1 }),
+    db.collection('favorites').createIndex({ userId: 1, proId: 1 }),
+    db.collection('messages').createIndex({ toId: 1, read: 1 }),
     db.collection('users').createIndex({ email: 1 }, { unique: true }),
     db.collection('users').createIndex({ role: 1 }),
     // One live booking per pro slot; cancelled appointments don't block the slot.

@@ -5,6 +5,7 @@ import type { StoredDoc } from '../db/mapping';
 import { emails } from '../email/templates';
 import { auditedUpdate, getUser, notify, ServiceError, todayKey, type Actor } from './common';
 import { emailUser } from './mail';
+import { endAllSessions } from '../api/tokens';
 
 export async function setSuspended(db: Db, actor: Actor, id: string, suspended: boolean, reason = '') {
   if (id === actor.id) throw new ServiceError("You can't suspend your own account.");
@@ -15,6 +16,7 @@ export async function setSuspended(db: Db, actor: Actor, id: string, suspended: 
   const updated = await auditedUpdate(db, actor, 'users', id, {
     suspended, suspendedAt: suspended ? new Date().toISOString() : null,
   }, suspended ? 'account.suspended' : 'account.restored');
+  if (suspended) await endAllSessions(db, id); // signed out of the app on every device
   await notify(db, id, suspended
     ? { title: 'Account suspended', body: reason.trim() || 'Contact support if you think this is a mistake.' }
     : { title: 'Account restored', body: 'You can use Shift & Thrive again.' });
@@ -43,8 +45,9 @@ export async function recomputeRating(db: Db, proId: string) {
 // Deletes the account and its data (the app's deleteAccount plus what it misses: orders, products,
 // reports, favorites, org links, rating updates). Financial records of *other* people are kept:
 // orders other clients placed for this therapist's products stay, pointing at a removed product.
-export async function deleteAccount(db: Db, actor: Actor, id: string) {
-  if (id === actor.id) throw new ServiceError("You can't delete your own account.");
+// An admin deleting an account, or (self) a user deleting their own from the app.
+export async function deleteAccount(db: Db, actor: Actor, id: string, { self = false } = {}) {
+  if (id === actor.id && !self) throw new ServiceError("You can't delete your own account.");
   const user = await getUser(db, id);
   if (!user) throw new ServiceError('Account not found.');
   if (user.role === 'admin') throw new ServiceError('Admin accounts are managed separately.');
@@ -91,6 +94,7 @@ export async function deleteAccount(db: Db, actor: Actor, id: string) {
   if (user.role === 'org') await col('users').updateMany({ orgId: id }, { $unset: { orgId: '' } });
   await db.collection('setupTokens').deleteMany({ userId: id });
   await col('users').deleteOne({ _id: id });
+  await endAllSessions(db, id);
   for (const proId of reviewedPros) await recomputeRating(db, String(proId));
 
   const visible: Record<string, unknown> = { ...user };

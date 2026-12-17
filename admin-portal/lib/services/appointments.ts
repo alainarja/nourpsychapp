@@ -36,31 +36,41 @@ async function returnCoverage(db: Db, a: Appointment) {
   return true;
 }
 
-export async function cancelAppointment(db: Db, actor: Actor, id: string, input: { reason: string; refund: 'full' | 'none' }) {
+export async function cancelAppointment(
+  db: Db, actor: Actor, id: string, input: { reason: string; refund: 'full' | 'none' }, { by = 'admin' }: { by?: 'admin' | 'client' | 'pro' } = {},
+) {
   const reason = input.reason.trim();
-  if (!reason) throw new ServiceError('Give a reason; both people will see it.', { reason: 'Required' });
+  if (!reason && by !== 'client') throw new ServiceError('Give a reason; the other person will see it.', { reason: 'Required' });
   const a = await requireAppointment(db, id);
   if (a.status !== 'booked') throw new ServiceError(`This session is already ${a.status}.`);
   const updated = await auditedUpdate(db, actor, 'appointments', id, {
-    status: 'cancelled', cancelledBy: 'admin', cancelledAt: new Date().toISOString(), cancelReason: reason,
+    status: 'cancelled', cancelledBy: by, cancelledAt: new Date().toISOString(), ...(reason ? { cancelReason: reason } : {}),
   }, 'appointment.cancelled', 'date');
   const coverageReturned = await returnCoverage(db, a);
   let refunded = 0;
   if (input.refund === 'full' && refundableAmount(a) > 0) {
     refunded = refundableAmount(a);
-    await refundPayment(db, actor, { kind: 'session', targetId: id, amount: refunded, reason: `Session cancelled: ${reason}` }, { silent: true });
+    await refundPayment(db, actor, { kind: 'session', targetId: id, amount: refunded, reason: `Session cancelled${reason ? `: ${reason}` : ''}` }, { silent: true });
   }
   const [pro, client] = await Promise.all([getUser(db, a.proId), getUser(db, a.clientId)]);
   const when = slotLabel(a);
   const money = refunded ? ` We’ll give back the $${refunded} you paid.` : coverageReturned ? ' The session was returned to your employer plan.' : '';
-  await notify(db, a.clientId, { title: 'Session cancelled', body: `Your session with ${pro?.name ?? 'your therapist'} on ${when} was cancelled. ${reason}.${money}`, type: 'cancellation', link: '/client/therapy' });
-  await notify(db, a.proId, { title: 'Session cancelled', body: `The session with ${client?.name ?? 'your client'} on ${when} was cancelled by Shift & Thrive. ${reason}.`, type: 'cancellation', link: '/pro/calendar' });
+  const why = reason ? ` ${reason}.` : '';
+  if (by === 'client') {
+    await notify(db, a.proId, { title: 'Session cancelled', body: `${client?.name ?? 'Your client'} cancelled the session on ${when}.${why}`, type: 'cancellation', link: '/pro/calendar' });
+    return { appointment: updated, refunded, coverageReturned };
+  }
+  const byWho = by === 'pro' ? `by ${pro?.name ?? 'your therapist'}` : 'by Shift & Thrive';
+  await notify(db, a.clientId, { title: 'Session cancelled', body: `Your session with ${pro?.name ?? 'your therapist'} on ${when} was cancelled ${byWho}.${why}${money}`, type: 'cancellation', link: '/client/therapy' });
+  if (by === 'admin') await notify(db, a.proId, { title: 'Session cancelled', body: `The session with ${client?.name ?? 'your client'} on ${when} was cancelled by Shift & Thrive.${why}`, type: 'cancellation', link: '/pro/calendar' });
   await emailUser(db, a.clientId, (u) => emails.generic('session_cancelled', u.email, 'Your session was cancelled', 'Your session was cancelled',
-    [`Hi ${u.name},`, `Your session with ${pro?.name ?? 'your therapist'} on ${when} was cancelled.`, `Reason: ${reason}`, ...(money ? [money.trim()] : []), 'You can book another time in the app.']));
+    [`Hi ${u.name},`, `Your session with ${pro?.name ?? 'your therapist'} on ${when} was cancelled ${byWho}.`, ...(reason ? [`Reason: ${reason}`] : []), ...(money ? [money.trim()] : []), 'You can book another time in the app.']));
   return { appointment: updated, refunded, coverageReturned };
 }
 
-export async function rescheduleAppointment(db: Db, actor: Actor, id: string, input: { date: string; time: string }) {
+export async function rescheduleAppointment(
+  db: Db, actor: Actor, id: string, input: { date: string; time: string }, { by = 'admin' }: { by?: 'admin' | 'client' | 'pro' } = {},
+) {
   const a = await requireAppointment(db, id);
   if (a.status !== 'booked') throw new ServiceError('Only upcoming sessions can be moved.');
   const errors: Record<string, string> = {};
@@ -76,8 +86,8 @@ export async function rescheduleAppointment(db: Db, actor: Actor, id: string, in
   const updated = await auditedUpdate(db, actor, 'appointments', id, { date: input.date, time: input.time, rescheduledFrom: from }, 'appointment.rescheduled', 'date');
   const [pro, client] = await Promise.all([getUser(db, a.proId), getUser(db, a.clientId)]);
   const body = `${slotLabel(from)} → ${slotLabel(input)}. Your payment stays the same.`;
-  await notify(db, a.clientId, { title: 'Session rescheduled', body: `With ${pro?.name ?? 'your therapist'}: ${body}`, type: 'booking', link: '/client/therapy' });
-  await notify(db, a.proId, { title: 'Session rescheduled', body: `With ${client?.name ?? 'your client'}: ${slotLabel(from)} → ${slotLabel(input)}.`, type: 'booking', link: '/pro/calendar' });
+  if (by !== 'client') await notify(db, a.clientId, { title: 'Session rescheduled', body: `With ${pro?.name ?? 'your therapist'}: ${body}`, type: 'booking', link: '/client/therapy' });
+  if (by !== 'pro') await notify(db, a.proId, { title: 'Session rescheduled', body: `With ${client?.name ?? 'your client'}: ${slotLabel(from)} → ${slotLabel(input)}.`, type: 'booking', link: '/pro/calendar' });
   return updated;
 }
 

@@ -71,7 +71,21 @@ export async function auditedCreate<C extends CollectionName>(
   return created as Doc<C>;
 }
 
-// In-app notification (what the app's notifyUser() does today).
-export function notify(db: Db, userId: string, n: { title: string; body?: string; type?: Doc<'notifications'>['type']; link?: string | null }) {
+// Which notification preference (Settings → Notifications in the app) turns off each type.
+// Cancellations, verification and system notices always go through.
+const PREF_FOR: Partial<Record<Doc<'notifications'>['type'], string>> = {
+  booking: 'bookings', reminder: 'reminders', message: 'messages', order: 'orders', workshop: 'workshops', review: 'bookings',
+};
+
+export async function wantsNotification(db: Db, userId: string, type: Doc<'notifications'>['type']) {
+  const pref = PREF_FOR[type];
+  if (!pref) return true;
+  const user = await db.collection('users').findOne({ _id: userId as never }, { projection: { notificationPrefs: 1 } });
+  return (user?.notificationPrefs as Record<string, unknown> | undefined)?.[pref] !== false;
+}
+
+// In-app notification (what the app's notifyUser() does today). Skipped when the person turned that kind off.
+export async function notify(db: Db, userId: string, n: { title: string; body?: string; type?: Doc<'notifications'>['type']; link?: string | null }) {
+  if (!(await wantsNotification(db, userId, n.type ?? 'system'))) return null;
   return repository(db, 'notifications').create({ userId, title: n.title, body: n.body ?? '', type: n.type ?? 'system', link: n.link ?? null, read: false });
 }

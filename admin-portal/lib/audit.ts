@@ -2,7 +2,7 @@
 import type { Db, Filter } from 'mongodb';
 import { newId } from './db/repository';
 
-export type AuditAction = 'create' | 'update' | 'delete' | 'sign_in' | 'sign_in_failed' | 'sign_out' | 'setup_code_failed';
+export type AuditAction = 'create' | 'update' | 'delete' | 'sign_in' | 'sign_in_failed' | 'sign_out' | 'setup_code_failed' | 'app_sign_in_failed';
 
 export type AuditEntry = {
   id: string;

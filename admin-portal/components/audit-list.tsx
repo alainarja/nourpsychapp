@@ -12,6 +12,7 @@ const ACTION_LABEL: Record<AuditEntry['action'], { label: string; tone: 'ok' | '
   sign_in_failed: { label: 'Failed sign-in', tone: 'warn' },
   sign_out: { label: 'Signed out', tone: 'neutral' },
   setup_code_failed: { label: 'Wrong setup code', tone: 'warn' },
+  app_sign_in_failed: { label: 'App sign-in failed', tone: 'warn' },
 };
 
 // Domain events get their own label; anything unlisted falls back to the CRUD verb.
@@ -75,7 +76,7 @@ const show = (v: unknown) => {
 };
 
 function Target({ e }: { e: AuditEntry }) {
-  if (!e.collection) return e.action === 'sign_in_failed' || e.action === 'setup_code_failed' ? <span>{String(e.meta?.email ?? '')}</span> : null;
+  if (!e.collection) return e.action === 'sign_in_failed' || e.action === 'setup_code_failed' || e.action === 'app_sign_in_failed' ? <span>{String(e.meta?.email ?? '')}</span> : null;
   const config = isCollection(e.collection) ? COLLECTION_CONFIG[e.collection] : null;
   const label = `${config?.singular ?? e.collection} ${e.summary ? `“${e.summary}”` : e.recordId}`;
   const linkable = config && !config.restricted && e.action !== 'delete';

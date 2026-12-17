@@ -51,6 +51,26 @@ Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` /
 | `RESEND_API_KEY=…` | Send email through [Resend](https://resend.com). Without it, emails are kept on the portal's **Emails** page and nothing is delivered (in production, sending fails and is logged) |
 | `EMAIL_FROM=…` | Sender, e.g. `Shift & Thrive <no-reply@yourdomain.com>` (the domain must be verified in Resend) |
 
+## App API (Phase 5)
+
+JSON API for the Expo app under `/api/v1`. Routes are declared in `lib/api/endpoints/*` and served by `app/api/v1/[...path]/route.ts` (`/content` and `/promo-codes/check` keep their own files).
+
+- **Auth:** `Authorization: Bearer <accessToken>`. Access tokens last 1 hour, refresh tokens 30 days. `POST /auth/refresh` rotates both, and an old refresh token stops working. Only hashes are stored (`appSessions`). Suspension, deletion, password reset and password change sign the user out everywhere. Admin accounts can't use the app API.
+- **Codes:** email verification, two-step sign-in and password reset use 6-digit codes. Each lasts 10 minutes and allows 5 tries. The code is `123456` in development (no `RESEND_API_KEY`); otherwise it is random and emailed.
+- **Errors:** `{ error, fields? }` with status 400 (input), 401 (sign in again), 403 (not allowed), 404, 409 (conflict, e.g. slot taken), 429 (too many sign-in attempts).
+- **Lists:** scoped to the caller and capped (`?limit=` up to 50, `?before=<createdAt>` with the `next` cursor). No endpoint returns a whole collection.
+
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /auth/sign-up` (a therapist starts pending), `/auth/sign-in` (→ tokens, or `{needsTwoFactor, challengeId}`), `/auth/two-factor`, `/auth/setup-code` (first sign-in for admin-added accounts), `/auth/refresh`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/sign-out`, `/auth/verify-email` (+`/resend`), `/auth/change-password`, `PUT /auth/two-factor` |
+| Me | `GET/PATCH/DELETE /me`, `POST /me/consents`, `GET /me/notifications`, `POST /me/notifications/:id/read`, `POST /me/notifications/read-all` |
+| Client | `GET /pros` (approved only; `?covered=1` for the employer network), `GET /pros/:id`, `GET /pros/:id/slots?date=`, favorites, `GET /me/appointments?when=`, `POST /appointments` (not paid; employer-covered when eligible), `POST /appointments/:id/cancel / reschedule / review`, `POST /refund-requests`, `GET /products`, `POST /products/:id/purchase`, `GET /me/purchases`, moods, goals, `GET /me/journey`, assessments (scored on the server), Mirror, medications (taken / reminders) |
+| Therapist | `GET /pro/dashboard`, `/pro/calendar`, `/pro/clients`, `/pro/clients/:id`, notes, clinical profile, assessments, medications and prescriptions (psychiatrists), `POST /appointments/:id/complete`, `POST /appointments/:id/payments` and `/orders/:id/payments` (money they received), `DELETE /payments/:id`, reviews and replies, products (every change goes to review), `/pro/sales`, `/pro/earnings`, `POST /pro/verification` |
+| Organization | `GET /org/dashboard` (totals only; groups under 5 hidden), `GET/POST /org/members`, `PUT /org/members/:id/active`, `DELETE /org/members/:id`, `GET /org/providers` |
+| Shared | `GET /me/threads`, `GET/POST /messages/:userId` (needs a session together), `POST /messages/:userId/read`, `POST /reports` |
+
+Notification preferences (`notificationPrefs`) are respected for every notification the server creates; cancellations and account notices always go through. `tests/api.test.ts` calls every route and fails if one is left untested.
+
 ## Scripts
 
 | Command | What it does |
