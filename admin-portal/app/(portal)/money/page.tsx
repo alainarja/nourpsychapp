@@ -10,7 +10,7 @@ export const metadata = { title: 'Payments' };
 export default function MoneyPage({ searchParams }: PageProps<'/money'>) {
   return (
     <>
-      <PageHeader title="Money" description="What clients paid, refunds, and payouts to therapists." />
+      <PageHeader title="Money" description="What clients owe and paid, money given back, and payouts to therapists." />
       <Suspense fallback={<Skeleton className="h-96" />}>
         <Payments searchParams={searchParams} />
       </Suspense>
@@ -32,11 +32,11 @@ async function Payments({ searchParams }: { searchParams: Promise<Search> }) {
   return (
     <>
       <MoneyTabs active="payments" />
-      <Notice>No payment provider is connected yet. Payments come from the app’s simulated checkout; refunds recorded here must be sent back by hand.</Notice>
-      <div className="my-4 grid gap-3 sm:grid-cols-3">
-        <Card className="p-4"><div className="text-sm text-muted">Collected</div><div className="text-2xl font-semibold tabular-nums text-ink">{money(totals.collected)}</div></Card>
-        <Card className="p-4"><div className="text-sm text-muted">Refunded</div><div className="text-2xl font-semibold tabular-nums text-ink">{money(totals.refunded)}</div></Card>
-        <Card className="p-4"><div className="text-sm text-muted">Payments</div><div className="text-2xl font-semibold tabular-nums text-ink">{total}</div></Card>
+      <Notice>Payments are offline (cash, bank transfer). Open a session or order to record money received or given back.</Notice>
+      <div className="my-4 grid gap-3 sm:grid-cols-4">
+        {([['Due', totals.due], ['Received', totals.received], ['Still due', totals.outstanding], ['Given back', totals.refunded]] as const).map(([l, v]) => (
+          <Card key={l} className="p-4"><div className="text-sm text-muted">{l}</div><div className="text-2xl font-semibold tabular-nums text-ink">{money(v)}</div></Card>
+        ))}
       </div>
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-3">
@@ -44,18 +44,18 @@ async function Payments({ searchParams }: { searchParams: Promise<Search> }) {
           <div className="flex flex-wrap gap-1 text-sm">
             {[['', 'All'], ['session', 'Sessions'], ['order', 'Marketplace']].map(([v, l]) => <Link key={v} href={href({ kind: v })} className={pill(kind === v)}>{l}</Link>)}
             <span className="mx-1 border-l border-line" />
-            {[['', 'Any'], ['paid', 'Paid'], ['partially_refunded', 'Part refunded'], ['refunded', 'Refunded']].map(([v, l]) => <Link key={v} href={href({ status: v })} className={pill(status === v)}>{l}</Link>)}
+            {[['', 'Any'], ['unpaid', 'Not paid'], ['partially_paid', 'Partially paid'], ['paid', 'Paid']].map(([v, l]) => <Link key={v} href={href({ status: v })} className={pill(status === v)}>{l}</Link>)}
           </div>
         </div>
         {items.length === 0 ? <EmptyState title="No payments here" /> : (
-          <Table head={['Date', 'For', 'Paid by', 'Paid to', 'Amount', 'Status']}>
+          <Table head={['Date', 'For', 'Client', 'Therapist', 'Received / due', 'Status']}>
             {items.map((p) => (
               <tr key={`${p.kind}-${p.id}`} className="hover:bg-page">
                 <td className="px-4 py-3 whitespace-nowrap text-muted">{shortDate(p.date)}</td>
                 <td className="px-4 py-3"><Link href={p.href} className="text-ink hover:text-navy hover:underline">{p.label}</Link></td>
                 <td className="px-4 py-3 text-ink">{p.payer}</td>
                 <td className="px-4 py-3 text-ink">{p.payee}</td>
-                <td className="px-4 py-3 tabular-nums text-ink">{money(p.amount)}{p.refunded > 0 && <span className="text-xs text-muted"> (−{money(p.refunded)})</span>}</td>
+                <td className="px-4 py-3 tabular-nums text-ink">{money(p.received)} / {money(p.due)}{p.refunded > 0 && <span className="text-xs text-muted"> ({money(p.refunded)} given back)</span>}</td>
                 <td className="px-4 py-3"><Badge tone={PAYMENT_STATUS[p.status]?.tone}>{PAYMENT_STATUS[p.status]?.label ?? p.status}</Badge></td>
               </tr>
             ))}

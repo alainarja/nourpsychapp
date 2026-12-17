@@ -7,7 +7,7 @@ import { Button, Notice, cx } from './ui';
 
 type Field = {
   name: string; label: string; type?: string; placeholder?: string; defaultValue?: string; required?: boolean;
-  textarea?: boolean; hint?: string; min?: string; step?: string;
+  textarea?: boolean; hint?: string; min?: string; step?: string; options?: { value: string; label: string }[];
 };
 type Check = { name: string; label: string; hint?: string; defaultChecked?: boolean };
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
@@ -20,7 +20,9 @@ function FieldInput({ f, state, prefix }: { f: Field; state: ActionState; prefix
   return (
     <div>
       <label htmlFor={id} className="text-sm font-medium text-ink">{f.label}{f.required && <span className="text-bad"> *</span>}</label>
-      {f.textarea
+      {f.options
+        ? <select id={id} name={f.name} defaultValue={value} className={cls}>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        : f.textarea
         ? <textarea id={id} name={f.name} rows={3} placeholder={f.placeholder} defaultValue={value} className={cls} />
         : <input id={id} name={f.name} type={f.type ?? 'text'} placeholder={f.placeholder} defaultValue={value} min={f.min} step={f.step ?? (f.type === 'number' ? 'any' : undefined)} className={cls} />}
       {error ? <p className="mt-1 text-xs text-bad">{error}</p> : f.hint ? <p className="mt-1 text-xs text-muted">{f.hint}</p> : null}

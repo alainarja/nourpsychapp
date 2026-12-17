@@ -29,7 +29,8 @@ async function Payouts() {
     <>
       <MoneyTabs active="payouts" />
       <p className="mb-4 text-sm text-muted">
-        Balance = completed sessions and marketplace sales, minus refunds and commission, minus payouts already made.
+        Balance = the therapist’s share of money collected (completed sessions and sales, after refunds and commission), minus what they collected themselves, minus payouts.
+        A negative balance means the therapist collected the money directly and owes the platform its commission.
         Commission rates are set in <Link href="/settings" className="text-navy hover:underline">Settings</Link> or on a therapist’s page.
       </p>
 
@@ -57,7 +58,7 @@ async function Payouts() {
 
       <Card className="mb-6">
         <h2 className="border-b border-line px-4 py-3 font-semibold text-ink">Balances</h2>
-        <Table head={['Therapist', 'Sessions (net)', 'Marketplace (net)', 'Paid out', 'Balance', '']}>
+        <Table head={['Therapist', 'Sessions (their share)', 'Marketplace (their share)', 'They collected', 'Paid out', 'Balance', '']}>
           {balances.map((b) => (
             <tr key={b.id} className="align-top hover:bg-page">
               <td className="px-4 py-3">
@@ -66,8 +67,11 @@ async function Payouts() {
               </td>
               <td className="px-4 py-3 tabular-nums text-ink">{money(b.earnings.sessions.net)}<div className="text-xs text-muted">{b.earnings.sessions.count} · {pct(b.earnings.sessions.rate)} fee</div></td>
               <td className="px-4 py-3 tabular-nums text-ink">{money(b.earnings.marketplace.net)}<div className="text-xs text-muted">{b.earnings.marketplace.count} · {pct(b.earnings.marketplace.rate)} fee</div></td>
+              <td className="px-4 py-3 tabular-nums text-ink">{money(b.earnings.heldByTherapist)}</td>
               <td className="px-4 py-3 tabular-nums text-ink">{money(b.earnings.paidOut)}{b.earnings.processing > 0 && <div className="text-xs text-warn">+{money(b.earnings.processing)} in progress</div>}</td>
-              <td className="px-4 py-3 font-semibold tabular-nums text-ink">{money(b.earnings.balance)}</td>
+              <td className="px-4 py-3 font-semibold tabular-nums text-ink">
+                {b.earnings.balance < 0 ? <span className="text-bad">Owes {money(-b.earnings.balance)}</span> : money(b.earnings.balance)}
+              </td>
               <td className="px-4 py-3 text-right">
                 {b.earnings.balance > 0 && b.method && (
                   <InlineForm prefix={`pay-${b.id}`} label="Pay out…" submitLabel="Create payout" action={createPayoutAction.bind(null, b.id)}

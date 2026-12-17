@@ -6,10 +6,9 @@ import { getDb } from '../db/client';
 import { fromMongo, type StoredDoc } from '../db/mapping';
 import { repository } from '../db/repository';
 import type { Doc } from '../schemas';
-import { paidAmount, refundableAmount } from '../services/appointments';
 import { todayKey } from '../services/common';
 import { ACTIONS_FOR, reportTarget } from '../services/moderation';
-import { refundable, therapistEarnings } from '../services/money';
+import { paymentState, refundable, therapistEarnings } from '../services/money';
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const PAGE = 50;
@@ -61,21 +60,22 @@ export async function listAppointments({ when = 'upcoming', status, q, page = 1 
   ]);
   const items = rows.map((r) => fromMongo<Doc<'appointments'>>(r)!);
   const names = await people(db, items.flatMap((a) => [a.proId, a.clientId]));
-  return { items: items.map((a) => ({ ...a, pro: names[a.proId], client: names[a.clientId], paid: paidAmount(a) })), total, page, pageSize: PAGE, attention };
+  return { items: items.map((a) => ({ ...a, pro: names[a.proId], client: names[a.clientId], pay: paymentState(a) })), total, page, pageSize: PAGE, attention };
 }
 
 export async function getAppointment(id: string) {
   const db = await admin();
   const a = await repository(db, 'appointments').get(id);
   if (!a) return null;
-  const [names, refunds, requests, org] = await Promise.all([
+  const [names, refunds, requests, org, records] = await Promise.all([
     people(db, [a.proId, a.clientId]),
     repository(db, 'refunds').list({ filter: { targetId: id }, pageSize: 50 }),
     repository(db, 'refundRequests').list({ filter: { targetId: id }, pageSize: 50 }),
     a.payment?.coveredBy ? repository(db, 'users').get(a.payment.coveredBy) : null,
+    paymentRecordsFor(db, id),
   ]);
   return {
-    appointment: a, pro: names[a.proId], client: names[a.clientId], paid: paidAmount(a), refundable: refundableAmount(a),
+    appointment: a, pro: names[a.proId], client: names[a.clientId], pay: paymentState(a), records,
     refunds: refunds.items, requests: requests.items, coveredBy: org ? { id: org.id, name: org.name } : null,
     isPast: a.date < todayKey(), isToday: a.date === todayKey(),
   };
@@ -84,17 +84,23 @@ export async function getAppointment(id: string) {
 // ── Payments ────────────────────────────────────────────────────────────────
 
 export type PaymentRow = {
-  kind: 'session' | 'order'; id: string; date: string; payer: string; payerId: string; payee: string; payeeId: string;
-  label: string; amount: number; refunded: number; status: string; href: string;
+  kind: 'session' | 'order'; id: string; date: string; payer: string; payee: string; label: string;
+  due: number; received: number; refunded: number; status: 'unpaid' | 'partially_paid' | 'paid'; href: string;
 };
 
-// Session payments and marketplace orders in one list, newest first.
+async function paymentRecordsFor(db: Db, targetId: string) {
+  const { items } = await repository(db, 'paymentRecords').list({ filter: { targetId }, pageSize: 100, sort: { receivedOn: -1 } });
+  const names = await people(db, items.map((r) => r.recordedBy));
+  return items.map((r) => ({ ...r, recordedByName: names[r.recordedBy]?.name ?? 'Deleted account' }));
+}
+
+// Sessions (not cancelled, or cancelled with money involved) and marketplace orders, newest first.
 export async function listPayments({ kind, status, q }: { kind?: string; status?: string; q?: string }) {
   const db = await admin();
   const ids = q?.trim() ? await idsMatching(db, q.trim()) : null;
   const [sessions, orders] = await Promise.all([
     kind === 'order' ? [] : db.collection<StoredDoc>('appointments').find({
-      paymentStatus: { $ne: 'unpaid' }, $or: [{ status: { $ne: 'cancelled' } }, { refunded: { $gt: 0 } }, { paymentStatus: { $exists: true } }],
+      $or: [{ status: { $ne: 'cancelled' } }, { amountReceived: { $gt: 0 } }],
       ...(ids ? { $and: [{ $or: [{ proId: { $in: ids } }, { clientId: { $in: ids } }] }] } : {}),
     }).toArray(),
     kind === 'session' ? [] : db.collection<StoredDoc>('orders').find(ids ? { $or: [{ buyerId: { $in: ids } }, { sellerId: { $in: ids } }] } : {}).toArray(),
@@ -104,28 +110,24 @@ export async function listPayments({ kind, status, q }: { kind?: string; status?
   const products = await db.collection<StoredDoc>('products').find({ _id: { $in: ords.map((o) => o.productId) } }, { projection: { title: 1 } }).toArray();
   const titles = Object.fromEntries(products.map((p) => [p._id, String(p.title)]));
   const names = await people(db, [...appts.flatMap((a) => [a.proId, a.clientId]), ...ords.flatMap((o) => [o.buyerId, o.sellerId])]);
-  const statusOf = (refunded: number, amount: number) => (refunded >= amount && refunded > 0 ? 'refunded' : refunded > 0 ? 'partially_refunded' : 'paid');
+  const row = (t: Parameters<typeof paymentState>[0]) => {
+    const st = paymentState(t);
+    return { due: st.due, received: st.received, refunded: st.refunded, status: st.status };
+  };
   const rows: PaymentRow[] = [
     ...appts.map((a) => ({
-      kind: 'session' as const, id: a.id, date: a.createdAt, payer: names[a.clientId]?.name ?? 'Deleted', payerId: a.clientId,
-      payee: names[a.proId]?.name ?? 'Deleted', payeeId: a.proId,
+      kind: 'session' as const, id: a.id, date: a.date, payer: names[a.clientId]?.name ?? 'Deleted', payee: names[a.proId]?.name ?? 'Deleted',
       label: `Session ${a.date} ${a.time}${a.payment?.coveredBy ? ' · employer' : ''}${a.status === 'cancelled' ? ' · cancelled' : ''}`,
-      amount: paidAmount(a), refunded: a.refunded ?? 0, status: statusOf(a.refunded ?? 0, paidAmount(a)), href: `/appointments/${encodeURIComponent(a.id)}`,
+      ...row(a), href: `/appointments/${encodeURIComponent(a.id)}`,
     })),
-    ...ords.map((o) => {
-      const amount = typeof o.payment?.amount === 'number' ? (o.payment.amount as number) : o.price;
-      return {
-        kind: 'order' as const, id: o.id, date: o.createdAt, payer: names[o.buyerId]?.name ?? 'Deleted', payerId: o.buyerId,
-        payee: names[o.sellerId]?.name ?? 'Deleted', payeeId: o.sellerId, label: titles[o.productId] ?? 'Deleted product',
-        amount, refunded: o.refunded ?? 0, status: statusOf(o.refunded ?? 0, amount), href: `/money/orders/${encodeURIComponent(o.id)}`,
-      };
-    }),
+    ...ords.map((o) => ({
+      kind: 'order' as const, id: o.id, date: o.createdAt.slice(0, 10), payer: names[o.buyerId]?.name ?? 'Deleted', payee: names[o.sellerId]?.name ?? 'Deleted',
+      label: titles[o.productId] ?? 'Deleted product', ...row(o), href: `/money/orders/${encodeURIComponent(o.id)}`,
+    })),
   ].sort((a, b) => b.date.localeCompare(a.date));
   const filtered = status ? rows.filter((r) => r.status === status) : rows;
-  const totals = {
-    collected: filtered.reduce((t, r) => t + r.amount, 0),
-    refunded: filtered.reduce((t, r) => t + r.refunded, 0),
-  };
+  const sum = (k: 'due' | 'received' | 'refunded') => Math.round(filtered.reduce((t, r) => t + r[k], 0) * 100) / 100;
+  const totals = { due: sum('due'), received: sum('received'), refunded: sum('refunded'), outstanding: Math.round(filtered.reduce((t, r) => t + Math.max(0, r.due - r.received), 0) * 100) / 100 };
   return { items: filtered.slice(0, 200), total: filtered.length, totals };
 }
 
@@ -133,14 +135,14 @@ export async function getOrder(id: string) {
   const db = await admin();
   const o = await repository(db, 'orders').get(id);
   if (!o) return null;
-  const [product, names, refunds, requests, r] = await Promise.all([
+  const [product, names, refunds, requests, records] = await Promise.all([
     repository(db, 'products').get(o.productId),
     people(db, [o.buyerId, o.sellerId]),
     repository(db, 'refunds').list({ filter: { targetId: id }, pageSize: 50 }),
     repository(db, 'refundRequests').list({ filter: { targetId: id }, pageSize: 50 }),
-    refundable(db, 'order', id),
+    paymentRecordsFor(db, id),
   ]);
-  return { order: o, product, buyer: names[o.buyerId], seller: names[o.sellerId], refunds: refunds.items, requests: requests.items, paid: r.paid, refundable: r.available };
+  return { order: o, product, buyer: names[o.buyerId], seller: names[o.sellerId], refunds: refunds.items, requests: requests.items, pay: paymentState(o), records };
 }
 
 export async function listRefundRequests(status = 'open') {

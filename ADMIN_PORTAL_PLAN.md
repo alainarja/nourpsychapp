@@ -138,11 +138,12 @@ Move hard-coded content into the database so admins can edit it without an app r
 ### Phase 4 — Operations, money & moderation ✅ done
 
 Built as planned. Notes:
-- **No payment provider yet:** a refund or payout in the portal records the decision, notifies and emails the person; the money itself is moved by hand until a provider (Phase 7+) is connected.
-- Refunds can be partial; a payment shows paid / part refunded / refunded. One open refund request per payment. Clients create requests from the app in Phase 5 (`createRefundRequest`).
-- Therapist balance = completed sessions + marketplace sales, minus refunds and commission (therapist rate, else default), minus payouts.
+- **Payments are offline** (client decision, 17 Dec 2026): cash, bank transfer or card terminal, no online charging. Each session and order is **not paid / partially paid / paid**, from the amount received vs the amount due (an employer-covered session is due 0). Payments are recorded by an admin, or by the therapist for their own sessions (Phase 5 API); each record says who received the money.
+- Refunds stay as manual "money given back" (partial allowed), listed next to the status. One open refund request per payment. Clients create requests from the app in Phase 5 (`createRefundRequest`).
+- Therapist balance = their share (after commission) of money collected for completed sessions and sales, minus what they collected themselves, minus payouts. **Negative = the therapist owes the platform its commission.**
+- The app's checkout must stop asking for a card (Phase 6): a booking starts as "not paid".
 - Cancelling an employer-covered session gives the session back to the member's plan.
-- Demo sessions from the app's seed have no checkout record; they count as paid at the session price.
+- Demo data: past sessions and all orders are paid, upcoming sessions are not paid.
 - Appointments, reviews, orders, payouts and reports now have their own pages and left the generic data browser (so these rules can't be bypassed).
 
 - **Appointments:** list by date/pro/client/status. Cancel, reschedule (keep the payment link), mark completed.

@@ -16,6 +16,8 @@ export async function MoneyTabs({ active }: { active: 'payments' | 'refunds' | '
 
 export const PAYMENT_STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'bad' }> = {
   paid: { label: 'Paid', tone: 'ok' },
-  partially_refunded: { label: 'Part refunded', tone: 'warn' },
-  refunded: { label: 'Refunded', tone: 'bad' },
+  partially_paid: { label: 'Partially paid', tone: 'warn' },
+  unpaid: { label: 'Not paid', tone: 'bad' },
 };
+
+export const METHOD_LABEL: Record<string, string> = { cash: 'Cash', bank_transfer: 'Bank transfer', card_terminal: 'Card (in person)', other: 'Other' };

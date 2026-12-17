@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import { one, Pager, SearchBox, Table, Tabs, type Search } from '@/components/people-ui';
 import { Badge, Card, EmptyState, money, PageHeader, Skeleton, toneFor } from '@/components/ui';
 import { listAppointments } from '@/lib/admin/operations';
+import { PAYMENT_STATUS } from '@/components/ops-ui';
 
 export const metadata = { title: 'Appointments' };
 
@@ -52,7 +53,7 @@ async function List({ searchParams }: { searchParams: Promise<Search> }) {
           )}
         </div>
         {items.length === 0 ? <EmptyState title="No sessions here" /> : (
-          <Table head={['When', 'Therapist', 'Client', 'Mode', 'Paid', 'Status']}>
+          <Table head={['When', 'Therapist', 'Client', 'Mode', 'Payment', 'Status']}>
             {items.map((a) => (
               <tr key={a.id} className="hover:bg-page">
                 <td className="px-4 py-3 whitespace-nowrap">
@@ -63,9 +64,8 @@ async function List({ searchParams }: { searchParams: Promise<Search> }) {
                 <td className="px-4 py-3 text-ink">{a.client?.name ?? 'Deleted'}</td>
                 <td className="px-4 py-3 capitalize text-muted">{a.mode}</td>
                 <td className="px-4 py-3 tabular-nums text-ink">
-                  {a.payment?.coveredBy ? <span className="text-muted">Employer</span> : money(a.paid)}
-                  {a.paymentStatus === 'refunded' && <span className="ml-1 text-xs text-bad">refunded</span>}
-                  {a.paymentStatus === 'partially_refunded' && <span className="ml-1 text-xs text-warn">part refunded</span>}
+                  {a.payment?.coveredBy ? <span className="text-muted">Employer</span> : <Badge tone={PAYMENT_STATUS[a.pay.status].tone}>{PAYMENT_STATUS[a.pay.status].label}</Badge>}
+                  {a.pay.status === 'partially_paid' && <span className="ml-1 text-xs text-muted">{money(a.pay.received)} of {money(a.pay.due)}</span>}
                 </td>
                 <td className="px-4 py-3"><Badge tone={toneFor(a.status)}>{STATUS_LABEL[a.status] ?? a.status}</Badge></td>
               </tr>

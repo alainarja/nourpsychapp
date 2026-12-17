@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { cancelAppointmentAction, completeAppointmentAction, refundAction, rescheduleAppointmentAction } from '@/app/actions/operations';
+import { cancelAppointmentAction, completeAppointmentAction, rescheduleAppointmentAction } from '@/app/actions/operations';
+import { PaymentCard } from '@/components/payment-card';
 import { InlineForm } from '@/components/ops-forms';
 import { ActionButton } from '@/components/people-forms';
 import { HistoryCard } from '@/components/people-ui';
@@ -35,7 +36,7 @@ async function Appointment({ params }: { params: Promise<{ id: string }> }) {
   const id = decode((await params).id);
   const data = await getAppointment(id);
   if (!data) notFound();
-  const { appointment: a, pro, client, paid, refundable, refunds, requests, coveredBy, isPast } = data;
+  const { appointment: a, pro, client, pay, records, refunds, requests, coveredBy, isPast } = data;
   const booked = a.status === 'booked';
   const openRequest = requests.find((r) => r.status === 'open');
 
@@ -75,7 +76,7 @@ async function Appointment({ params }: { params: Promise<{ id: string }> }) {
                 <InlineForm
                   prefix="cancel" label="Cancel session" variant="danger" submitVariant="danger" submitLabel="Cancel session" action={cancelAppointmentAction.bind(null, a.id)}
                   fields={[{ name: 'reason', label: 'Reason (both people see it)', textarea: true, required: true, placeholder: 'e.g. The therapist is unwell' }]}
-                  checks={coveredBy ? [] : [{ name: 'refund', label: `Refund the client in full (${money(refundable)})`, defaultChecked: refundable > 0 }]}
+                  checks={pay.refundable > 0 ? [{ name: 'refund', label: `Give back what the client paid (${money(pay.refundable)})`, defaultChecked: true }] : []}
                   intro={coveredBy ? `Paid by ${coveredBy.name}: the session goes back to the member’s employer plan.` : undefined}
                 />
               </div>
@@ -84,30 +85,8 @@ async function Appointment({ params }: { params: Promise<{ id: string }> }) {
         </div>
 
         <div className="space-y-6">
-          <Card className="p-4">
-            <h2 className="mb-2 font-semibold text-ink">Payment</h2>
-            <dl className="divide-y divide-line">
-              {coveredBy && <Row label="Covered by"><Link href={`/organizations/${coveredBy.id}`} className="text-navy hover:underline">{coveredBy.name}</Link></Row>}
-              <Row label="Client paid">{money(paid)}{a.payment?.brand && <span className="text-muted"> · {a.payment.brand} •••• {a.payment.last4}</span>}</Row>
-              {a.payment?.promo && <Row label="Promo">{a.payment.promo} (−{money(a.payment.discount)})</Row>}
-              {!a.payment && a.paymentStatus !== 'unpaid' && <Row label="Note"><span className="text-muted">Demo session: no checkout record, counted as paid at the session price.</span></Row>}
-              <Row label="Refunded">{money(a.refunded ?? 0)}</Row>
-            </dl>
-            {refunds.length > 0 && (
-              <ul className="mt-2 space-y-1 text-xs text-muted">
-                {refunds.map((r) => <li key={r.id}>{money(r.amount)} · {dateTime(r.createdAt)} · {r.reason}</li>)}
-              </ul>
-            )}
-            {refundable > 0 && (
-              <div className="mt-3">
-                <InlineForm
-                  prefix="refund" label="Refund…" submitLabel="Record refund" action={refundAction.bind(null, 'session', a.id)}
-                  fields={[{ name: 'amount', label: 'Amount', type: 'number', required: true, defaultValue: String(refundable), hint: `Up to ${money(refundable)}`, min: '0' }, { name: 'reason', label: 'Reason', textarea: true, required: true }]}
-                  intro="No payment provider is connected yet: this records the refund and tells the client. Send the money back yourself."
-                />
-              </div>
-            )}
-          </Card>
+          <PaymentCard kind="session" id={a.id} pay={pay} records={records} refunds={refunds} coveredBy={coveredBy?.name} />
+          {coveredBy && <p className="text-sm text-muted">Covered by <Link href={`/organizations/${coveredBy.id}`} className="text-navy hover:underline">{coveredBy.name}</Link>.</p>}
           <HistoryCard collection="appointments" recordId={a.id} />
         </div>
       </div>

@@ -5,7 +5,9 @@
     "buyerId": "client_sara",
     "sellerId": "pro_nour",
     "price": 25,
-    "createdAt": "@iso:-5:10:24"
+    "createdAt": "@iso:-5:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 25
   },
   {
     "id": "ord_2",
@@ -13,7 +15,9 @@
     "buyerId": "client_hadi",
     "sellerId": "pro_nour",
     "price": 40,
-    "createdAt": "@iso:-9:10:24"
+    "createdAt": "@iso:-9:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 40
   },
   {
     "id": "ord_3",
@@ -21,6 +25,8 @@
     "buyerId": "client_layla",
     "sellerId": "pro_nour",
     "price": 15,
-    "createdAt": "@iso:-12:10:24"
+    "createdAt": "@iso:-12:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 15
   }
 ]

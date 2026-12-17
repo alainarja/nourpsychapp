@@ -28,6 +28,7 @@ export async function ensureIndexes(db: Db) {
     db.collection('setupTokens').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection('setupTokens').createIndex({ userId: 1 }),
     db.collection('refunds').createIndex({ targetId: 1 }),
+    db.collection('paymentRecords').createIndex({ targetId: 1 }),
     // One open refund request per payment.
     db.collection('refundRequests').createIndex({ targetId: 1 }, { unique: true, partialFilterExpression: { status: 'open' } }),
     db.collection('refundRequests').createIndex({ status: 1, createdAt: -1 }),

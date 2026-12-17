@@ -53,7 +53,7 @@ export async function listProducts({ category, status, q }: { category?: string;
   if (q?.trim()) filter.title = { $regex: q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
   const rows = (await db.collection<StoredDoc>('products').find(filter).sort({ createdAt: -1 }).toArray()).map((r) => fromMongo<Doc<'products'>>(r)!);
   const [sold, sellers] = await Promise.all([
-    db.collection<StoredDoc>('orders').aggregate<{ _id: string; n: number }>([{ $match: { status: { $ne: 'refunded' } } }, { $group: { _id: '$productId', n: { $sum: 1 } } }]).toArray(),
+    db.collection<StoredDoc>('orders').aggregate<{ _id: string; n: number }>([{ $group: { _id: '$productId', n: { $sum: 1 } } }]).toArray(),
     db.collection<StoredDoc>('users').find({ _id: { $in: [...new Set(rows.map((r) => r.sellerId))] } }, { projection: { name: 1 } }).toArray(),
   ]);
   const soldBy = Object.fromEntries(sold.map((s) => [s._id, s.n]));

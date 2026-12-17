@@ -35,7 +35,7 @@ Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` /
 - **Marketplace** (`/marketplace`): every product is reviewed before it's listed (approve, or request changes with a note); sales, seats left, hide / list again.
 - **Commission**: default rates in Settings, per-therapist rates on the therapist's page.
 - **Appointments** (`/appointments`): upcoming / past / “not closed”; cancel (with refund or employer-plan return), reschedule (payment kept, one notification each), mark completed.
-- **Money** (`/money`): every payment with refund status, partial refunds, the refund-request queue, therapist balances and payouts (create → mark paid / failed).
+- **Money** (`/money`): payments are offline. Every session and order is not paid / partially paid / paid; record money received (cash, transfer …, by the platform or the therapist) or given back. Refund-request queue, therapist balances (including commission owed by therapists who collected directly) and payouts.
 - **Reviews** (`/reviews`): hide / show (rating recalculated), edit or remove a reply.
 - **Reports** (`/reports`): look at what was reported and resolve (hide review, suspend account, unlist product, remove message) or dismiss, with a note.
 - **Notifications** (`/notifications`): send to a role, an organization's members or one person, optionally by email, from reusable templates.

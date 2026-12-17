@@ -9,7 +9,7 @@ import { audienceUsers, sendBroadcast } from '../lib/services/broadcasts';
 import { updateSettings } from '../lib/services/content';
 import { closeReport, editReviewReply, REMOVED, setReviewHidden } from '../lib/services/moderation';
 import {
-  approveRefundRequest, createPayout, createRefundRequest, declineRefundRequest, markPayoutFailed, markPayoutPaid, refundPayment, therapistEarnings,
+  approveRefundRequest, createPayout, recordPayment, removePaymentRecord, createRefundRequest, declineRefundRequest, markPayoutFailed, markPayoutPaid, refundPayment, therapistEarnings,
 } from '../lib/services/money';
 import { todayKey } from '../lib/services/common';
 
@@ -49,10 +49,11 @@ describe('appointments', () => {
   it('cancels with a reason, refunds in full and tells both people once', async () => {
     const a = (await upcoming())!;
     await expect(cancelAppointment(db, admin, a.id, { reason: ' ', refund: 'full' })).rejects.toThrow(/reason/);
+    await recordPayment(db, admin, { kind: 'session', targetId: a.id, amount: a.price, method: 'cash', receivedBy: 'platform' });
     const before = (await notes(a.clientId)).length;
     const { refunded } = await cancelAppointment(db, admin, a.id, { reason: 'Therapist unwell', refund: 'full' });
     expect(refunded).toBe(a.price);
-    expect(await repository(db, 'appointments').get(a.id)).toMatchObject({ status: 'cancelled', cancelledBy: 'admin', paymentStatus: 'refunded', refunded: a.price });
+    expect(await repository(db, 'appointments').get(a.id)).toMatchObject({ status: 'cancelled', cancelledBy: 'admin', paymentStatus: 'paid', refunded: a.price });
     expect((await notes(a.clientId)).length).toBe(before + 1);
     await expect(cancelAppointment(db, admin, a.id, { reason: 'x', refund: 'none' })).rejects.toThrow(/already cancelled/);
   });
@@ -87,7 +88,7 @@ describe('refunds', () => {
   it('refunds in parts up to what was paid', async () => {
     const a = (await repository(db, 'appointments').get('appt_pro_nour_client_sara_-17_10:00'))!;
     await refundPayment(db, admin, { kind: 'session', targetId: a.id, amount: 20, reason: 'Late start' });
-    expect(await repository(db, 'appointments').get(a.id)).toMatchObject({ paymentStatus: 'partially_refunded', refunded: 20 });
+    expect(await repository(db, 'appointments').get(a.id)).toMatchObject({ paymentStatus: 'paid', refunded: 20 });
     const err = await refundPayment(db, admin, { kind: 'session', targetId: a.id, amount: a.price, reason: 'x' }).catch((e) => e);
     expect(err.fields.amount).toBe(`At most $${a.price - 20}`);
     expect(refundableAmount((await repository(db, 'appointments').get(a.id))!)).toBe(a.price - 20);
@@ -96,10 +97,10 @@ describe('refunds', () => {
   it('handles a refund request from start to finish', async () => {
     await approveRefundRequest(db, admin, 'rr_2', { amount: 25, note: 'Duplicate purchase' });
     expect(await repository(db, 'refundRequests').get('rr_2')).toMatchObject({ status: 'approved', decidedBy: 'admin_1' });
-    expect(await repository(db, 'orders').get('ord_1')).toMatchObject({ status: 'refunded', refunded: 25 });
+    expect(await repository(db, 'orders').get('ord_1')).toMatchObject({ paymentStatus: 'paid', refunded: 25 });
     await expect(approveRefundRequest(db, admin, 'rr_2', { amount: 1 })).rejects.toThrow(/Already approved/);
     // Nothing left: the client can't ask again.
-    await expect(createRefundRequest(db, 'client_sara', { kind: 'order', targetId: 'ord_1', reason: 'again' })).rejects.toThrow(/nothing left/);
+    await expect(createRefundRequest(db, 'client_sara', { kind: 'order', targetId: 'ord_1', reason: 'again' })).rejects.toThrow(/nothing to refund/);
 
     await expect(declineRefundRequest(db, admin, 'rr_1', '')).rejects.toThrow(/Explain/);
     await declineRefundRequest(db, admin, 'rr_1', 'The session ran its full length after reconnecting.');
@@ -114,11 +115,46 @@ describe('refunds', () => {
   });
 });
 
+describe('offline payments', () => {
+  it('moves from not paid to partially paid to paid, and can be corrected', async () => {
+    const a = (await upcoming())!;
+    expect(a.paymentStatus).toBe('unpaid');
+    const first = await recordPayment(db, admin, { kind: 'session', targetId: a.id, amount: 20, method: 'cash', receivedBy: 'platform' });
+    expect(await repository(db, 'appointments').get(a.id)).toMatchObject({ paymentStatus: 'partially_paid', amountReceived: 20 });
+    const err = await recordPayment(db, admin, { kind: 'session', targetId: a.id, amount: a.price, method: 'cash', receivedBy: 'platform' }).catch((e) => e);
+    expect(err.fields.amount).toBe(`Only $${a.price - 20} is still due`);
+    await recordPayment(db, admin, { kind: 'session', targetId: a.id, amount: a.price - 20, method: 'bank_transfer', receivedBy: 'platform' });
+    expect((await repository(db, 'appointments').get(a.id))!.paymentStatus).toBe('paid');
+    await removePaymentRecord(db, admin, first.id);
+    expect(await repository(db, 'appointments').get(a.id)).toMatchObject({ paymentStatus: 'partially_paid', amountReceived: a.price - 20 });
+  });
+
+  it('lets a therapist record only their own sessions, as money they received', async () => {
+    const a = (await upcoming())!;
+    const other = a.proId === 'pro_sarah' ? 'pro_nour' : 'pro_sarah';
+    await expect(recordPayment(db, { id: other, name: 'X' }, { kind: 'session', targetId: a.id, amount: 10, method: 'cash', receivedBy: 'platform' }, { asTherapist: true })).rejects.toThrow(/Not your/);
+    const r = await recordPayment(db, { id: a.proId, name: 'Pro' }, { kind: 'session', targetId: a.id, amount: 10, method: 'cash', receivedBy: 'platform' }, { asTherapist: true });
+    expect(r.receivedBy).toBe('therapist');
+  });
+
+  it('counts commission the therapist owes when they collected the money', async () => {
+    await updateSettings(db, admin, 'platform', { sessionCommissionRate: 0.2 });
+    const before = await therapistEarnings(db, 'pro_karim');
+    const a = await db.collection('appointments').findOne({ proId: 'pro_karim', status: 'booked' });
+    const id = String(a!._id);
+    await db.collection('appointments').updateOne({ _id: id as never }, { $set: { status: 'completed', date: '2020-01-01' } });
+    await recordPayment(db, { id: 'pro_karim', name: 'Karim' }, { kind: 'session', targetId: id, amount: a!.price, method: 'cash', receivedBy: 'therapist' }, { asTherapist: true });
+    const after = await therapistEarnings(db, 'pro_karim');
+    // They keep the price but owe 20% of it to the platform.
+    expect(after.balance).toBeCloseTo(before.balance - a!.price * 0.2);
+  });
+});
+
 describe('payouts', () => {
   it('pays out up to the balance after commission and refunds', async () => {
     await updateSettings(db, admin, 'platform', { sessionCommissionRate: 0.2, marketplaceCommissionRate: 0.1 });
     const e = await therapistEarnings(db, 'pro_nour');
-    expect(e.sessions.net).toBeCloseTo(e.sessions.gross * 0.8);
+    expect(e.sessions.net).toBeCloseTo(e.sessions.collected * 0.8);
     expect(e.balance).toBeCloseTo(e.earned - e.paidOut - e.processing);
     await db.collection('users').updateOne({ _id: 'pro_nour' as never }, { $set: { payoutMethod: { holder: 'Nour', bank: 'Bank', ibanLast4: '1234', country: 'LB' } } });
     await expect(createPayout(db, admin, 'pro_nour', e.balance + 1)).rejects.toThrow(/balance/);

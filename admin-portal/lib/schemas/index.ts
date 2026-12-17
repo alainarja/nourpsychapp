@@ -3,7 +3,7 @@ import {
   appointmentSchema, assessmentSchema, chatSchema, clinicalProfileSchema, favoriteSchema, goalSchema,
   medicationSchema, medLogSchema, medReminderSchema, moodSchema, noteSchema, prescriptionSchema, reviewSchema,
 } from './care';
-import { orderSchema, paymentMethodSchema, payoutSchema, productSchema, refundRequestSchema, refundSchema } from './commerce';
+import { orderSchema, paymentMethodSchema, payoutSchema, paymentRecordSchema, productSchema, refundRequestSchema, refundSchema } from './commerce';
 import { broadcastSchema, messageSchema, messageTemplateSchema, notificationSchema, reportSchema } from './comms';
 import {
   assessmentDefinitionSchema, consentDocumentSchema, crisisLineSchema, mirrorRuleSchema, noteTemplateSchema, promoCodeSchema, settingsSchema,
@@ -43,6 +43,7 @@ export const schemas = {
   promoCodes: promoCodeSchema,
   settings: settingsSchema,
   // Operations (Phase 4)
+  paymentRecords: paymentRecordSchema,
   refunds: refundSchema,
   refundRequests: refundRequestSchema,
   broadcasts: broadcastSchema,

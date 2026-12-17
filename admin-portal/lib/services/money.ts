@@ -1,43 +1,105 @@
-// Refunds, refund requests, therapist earnings and payouts. No payment provider is connected yet:
-// a refund or payout here records the decision, and the money is moved by hand (bank / card portal).
+// Offline payments (cash, bank transfer …), refunds given back by hand, refund requests, therapist
+// balances and payouts. No card is charged anywhere: every amount here is recorded by a person.
 import type { Db } from 'mongodb';
+import { recordAudit, diff } from '../audit';
 import { repository } from '../db/repository';
 import { emails } from '../email/templates';
 import type { Doc } from '../schemas';
-import { auditedCreate, auditedUpdate, getUser, notify, ServiceError, type Actor } from './common';
+import { auditedCreate, auditedUpdate, getUser, notify, ServiceError, todayKey, type Actor } from './common';
 import { getSettings } from './content';
 import { effectiveRate } from './commission';
 import { emailUser } from './mail';
 
 const round = (n: number) => Math.round(n * 100) / 100;
-type Kind = 'session' | 'order';
+export type Kind = 'session' | 'order';
+type Payable = { price: number; amountDue?: number; amountReceived?: number; refunded?: number; payment?: { coveredBy?: string | null } | Record<string, unknown> | null };
 
-// ── What can still be refunded ──────────────────────────────────────────────
+// What the client owes: the price, or what checkout set (promo, fee); 0 when an employer covers it.
+export function amountDue(t: Payable) {
+  if (typeof t.amountDue === 'number') return t.amountDue;
+  return (t.payment as { coveredBy?: string | null } | null)?.coveredBy ? 0 : t.price;
+}
+export function paymentStatusFor(due: number, received: number): 'unpaid' | 'partially_paid' | 'paid' {
+  if (received >= due) return 'paid';
+  return received > 0 ? 'partially_paid' : 'unpaid';
+}
+export function paymentState(t: Payable) {
+  const due = amountDue(t);
+  const received = t.amountReceived ?? 0;
+  const refunded = t.refunded ?? 0;
+  return { due, received, refunded, outstanding: round(Math.max(0, due - received)), refundable: round(Math.max(0, received - refunded)), status: paymentStatusFor(due, received) };
+}
 
 async function loadTarget(db: Db, kind: Kind, id: string) {
   if (kind === 'session') {
     const a = await repository(db, 'appointments').get(id);
     if (!a) throw new ServiceError('This session no longer exists.');
-    const paid = a.paymentStatus === 'unpaid' ? 0 : a.payment ? a.payment.amount : a.price;
-    return { kind, id, userId: a.clientId, paid, refunded: a.refunded ?? 0, label: `Session on ${a.date}` };
+    return { kind, id, userId: a.clientId, sellerId: a.proId, state: paymentState(a), label: `Session on ${a.date}` };
   }
   const o = await repository(db, 'orders').get(id);
   if (!o) throw new ServiceError('This order no longer exists.');
   const product = await repository(db, 'products').get(o.productId);
-  const paid = typeof o.payment?.amount === 'number' ? o.payment.amount : o.price;
-  return { kind, id, userId: o.buyerId, paid, refunded: o.refunded ?? 0, label: product ? `“${product.title}”` : 'Marketplace order' };
+  return { kind, id, userId: o.buyerId, sellerId: o.sellerId, state: paymentState(o), label: product ? `“${product.title}”` : 'Marketplace order' };
 }
 
 export async function refundable(db: Db, kind: Kind, id: string) {
   const t = await loadTarget(db, kind, id);
-  return { ...t, available: round(Math.max(0, t.paid - t.refunded)) };
+  return { ...t, paid: t.state.received, refunded: t.state.refunded, available: t.state.refundable };
+}
+
+const collectionOf = (kind: Kind) => (kind === 'session' ? 'appointments' : 'orders');
+
+// ── Payments received ───────────────────────────────────────────────────────
+
+export const PAYMENT_METHODS = ['cash', 'bank_transfer', 'card_terminal', 'other'] as const;
+export type PaymentInput = {
+  kind: Kind; targetId: string; amount: number; method: (typeof PAYMENT_METHODS)[number];
+  receivedBy: 'platform' | 'therapist'; receivedOn?: string; note?: string;
+};
+
+// Records money received and updates the status. A therapist may record payments only for their own
+// sessions and sales, and only as money they received themselves.
+export async function recordPayment(db: Db, actor: Actor, input: PaymentInput, { asTherapist = false } = {}) {
+  const t = await loadTarget(db, input.kind, input.targetId);
+  if (asTherapist && t.sellerId !== actor.id) throw new ServiceError('Not your session.');
+  const receivedBy = asTherapist ? 'therapist' : input.receivedBy;
+  const receivedOn = input.receivedOn || todayKey();
+  const amount = round(input.amount);
+  const errors: Record<string, string> = {};
+  if (!(amount > 0)) errors.amount = 'Must be more than 0';
+  else if (amount > t.state.outstanding) errors.amount = t.state.outstanding ? `Only $${t.state.outstanding} is still due` : 'Already fully paid';
+  if (!(PAYMENT_METHODS as readonly string[]).includes(input.method)) errors.method = 'Choose how it was paid';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(receivedOn) || receivedOn > todayKey()) errors.receivedOn = 'Today or earlier';
+  if (Object.keys(errors).length) throw new ServiceError(errors.amount === 'Already fully paid' ? 'This is already fully paid.' : 'Please fix the highlighted fields.', errors);
+
+  const record = await auditedCreate(db, actor, 'paymentRecords', {
+    kind: input.kind, targetId: input.targetId, payerId: t.userId, amount, method: input.method, receivedBy, receivedOn,
+    note: input.note?.trim() || undefined, recordedBy: actor.id,
+  }, 'payment.recorded', 'amount');
+  const received = round(t.state.received + amount);
+  await auditedUpdate(db, actor, collectionOf(input.kind), input.targetId, { amountReceived: received, paymentStatus: paymentStatusFor(t.state.due, received) }, undefined, input.kind === 'session' ? 'date' : 'id');
+  await notify(db, t.userId, { title: 'Payment received', body: `$${amount} for ${t.label}. Thank you!`, type: 'order', link: null });
+  return record;
+}
+
+// Corrects a mistake: deletes a payment record and lowers the amount received.
+export async function removePaymentRecord(db: Db, actor: Actor, id: string, { asTherapist = false } = {}) {
+  const rec = await repository(db, 'paymentRecords').get(id);
+  if (!rec) throw new ServiceError('This payment record no longer exists.');
+  if (asTherapist && rec.recordedBy !== actor.id) throw new ServiceError('You can only remove payments you recorded.');
+  const t = await loadTarget(db, rec.kind, rec.targetId);
+  const received = round(t.state.received - rec.amount);
+  if (received < t.state.refunded) throw new ServiceError('Part of this money was already refunded; remove the refund first.');
+  await repository(db, 'paymentRecords').remove(id);
+  await recordAudit(db, { action: 'delete', event: 'payment.removed', actorId: actor.id, actorName: actor.name, collection: 'paymentRecords', recordId: id, summary: `$${rec.amount}`, changes: diff(rec as Record<string, unknown>, null) });
+  await auditedUpdate(db, actor, collectionOf(rec.kind), rec.targetId, { amountReceived: received, paymentStatus: paymentStatusFor(t.state.due, received) }, undefined, rec.kind === 'session' ? 'date' : 'id');
 }
 
 // ── Refunds ─────────────────────────────────────────────────────────────────
 
 export async function refundPayment(
   db: Db, actor: Actor,
-  input: { kind: Kind; targetId: string; amount: number; reason: string; requestId?: string },
+  input: { kind: Kind; targetId: string; amount: number; reason: string; requestId?: string; paidBy?: 'platform' | 'therapist' },
   { silent = false } = {},
 ) {
   const reason = input.reason.trim();
@@ -45,25 +107,20 @@ export async function refundPayment(
   if (!reason) errors.reason = 'Required';
   if (!(input.amount > 0)) errors.amount = 'Must be more than 0';
   const t = await refundable(db, input.kind, input.targetId);
-  if (input.amount > t.available) errors.amount = t.available ? `At most $${t.available}` : 'Nothing left to refund';
+  if (input.amount > t.available) errors.amount = t.available ? `At most $${t.available}` : 'Nothing received to refund';
   if (Object.keys(errors).length) throw new ServiceError(errors.amount && t.available === 0 ? 'This payment has nothing left to refund.' : 'Please fix the highlighted fields.', errors);
 
   const amount = round(input.amount);
   const refund = await auditedCreate(db, actor, 'refunds', {
-    kind: input.kind, targetId: input.targetId, userId: t.userId, amount, reason, requestId: input.requestId, createdBy: actor.id,
+    kind: input.kind, targetId: input.targetId, userId: t.userId, amount, reason, paidBy: input.paidBy ?? 'platform', requestId: input.requestId, createdBy: actor.id,
   }, 'refund.issued', 'reason');
-  const total = round(t.refunded + amount);
-  const full = total >= t.paid;
-  if (input.kind === 'session') {
-    await auditedUpdate(db, actor, 'appointments', input.targetId, { refunded: total, paymentStatus: full ? 'refunded' : 'partially_refunded' }, undefined, 'date');
-  } else {
-    await auditedUpdate(db, actor, 'orders', input.targetId, { refunded: total, status: full ? 'refunded' : 'partially_refunded' }, undefined, 'id');
-  }
+  // The payment status keeps showing what was received; the refund is listed next to it.
+  await auditedUpdate(db, actor, collectionOf(input.kind), input.targetId, { refunded: round(t.refunded + amount) }, undefined, input.kind === 'session' ? 'date' : 'id');
   if (!silent) {
-    await notify(db, t.userId, { title: 'Refund issued', body: `$${amount} for ${t.label}. It can take a few days to reach your account.`, type: 'order', link: null });
+    await notify(db, t.userId, { title: 'Refund issued', body: `$${amount} for ${t.label}. We’ll be in touch about how you receive it.`, type: 'order', link: null });
   }
   await emailUser(db, t.userId, (u) => emails.generic('refund_issued', u.email, `Refund of $${amount}`, 'Your refund is on its way', [
-    `Hi ${u.name},`, `We’ve refunded $${amount} for ${t.label}.`, `Reason: ${reason}`, 'Depending on your bank, it can take 5–10 working days to appear.',
+    `Hi ${u.name},`, `We’re giving back $${amount} for ${t.label}.`, `Reason: ${reason}`, 'We’ll be in touch about how you receive it (cash or bank transfer).',
   ]));
   return refund;
 }
@@ -74,7 +131,7 @@ export async function refundPayment(
 export async function createRefundRequest(db: Db, userId: string, input: { kind: Kind; targetId: string; reason: string }) {
   const t = await refundable(db, input.kind, input.targetId);
   if (t.userId !== userId) throw new ServiceError('Not your payment.');
-  if (t.available <= 0) throw new ServiceError('There is nothing left to refund on this payment.');
+  if (t.available <= 0) throw new ServiceError('There is nothing to refund on this payment.');
   if (!input.reason.trim()) throw new ServiceError('Tell us why.', { reason: 'Required' });
   if (await db.collection('refundRequests').countDocuments({ targetId: input.targetId, status: 'open' })) {
     throw new ServiceError('You already asked for a refund on this payment. We’ll get back to you soon.');
@@ -110,35 +167,45 @@ export async function declineRefundRequest(db: Db, actor: Actor, id: string, not
 
 // ── Earnings and payouts ────────────────────────────────────────────────────
 
+type Part = { count: number; collected: number; commission: number; net: number; rate: number | null };
 export type Earnings = {
-  sessions: { count: number; gross: number; commission: number; net: number; rate: number | null };
-  marketplace: { count: number; gross: number; commission: number; net: number; rate: number | null };
-  earned: number; paidOut: number; processing: number; balance: number;
+  sessions: Part; marketplace: Part;
+  earned: number; // therapist's share of everything collected
+  heldByTherapist: number; // collected directly by the therapist (cash at the session …)
+  paidOut: number; processing: number;
+  balance: number; // > 0: the platform owes the therapist; < 0: the therapist owes the platform its commission
 };
 
-// Completed sessions and marketplace sales, after refunds and commission, minus payouts.
+// Counts money actually collected (received minus refunds) for completed sessions and all sales.
+// Received without a payment record (older data) counts as received by the platform.
 export async function therapistEarnings(db: Db, proId: string): Promise<Earnings> {
   const [settings, pro, sessions, orders, payouts] = await Promise.all([
     getSettings(db, 'platform'),
     getUser(db, proId),
-    db.collection('appointments').find({ proId, status: 'completed' }, { projection: { price: 1, refunded: 1, payment: 1 } }).toArray(),
-    db.collection('orders').find({ sellerId: proId }, { projection: { price: 1, refunded: 1 } }).toArray(),
+    db.collection('appointments').find({ proId, status: 'completed' }, { projection: { amountReceived: 1, refunded: 1 } }).toArray(),
+    db.collection('orders').find({ sellerId: proId }, { projection: { amountReceived: 1, refunded: 1 } }).toArray(),
     db.collection('payouts').find({ proId }, { projection: { amount: 1, status: 1 } }).toArray(),
   ]);
-  const part = (rows: Record<string, unknown>[], kind: 'session' | 'marketplace') => {
+  const ids = [...sessions, ...orders].map((r) => r._id);
+  const [records, refunds] = await Promise.all([
+    db.collection('paymentRecords').find({ targetId: { $in: ids }, receivedBy: 'therapist' }, { projection: { amount: 1 } }).toArray(),
+    db.collection('refunds').find({ targetId: { $in: ids }, paidBy: 'therapist' }, { projection: { amount: 1 } }).toArray(),
+  ]);
+  const part = (rows: Record<string, unknown>[], kind: 'session' | 'marketplace'): Part => {
     const { rate } = effectiveRate(settings, pro as never, kind);
-    // The therapist earns the listed price; refunds come out of it.
-    const gross = round(rows.reduce((s, r) => s + Math.max(0, Number(r.price) - Number(r.refunded ?? 0)), 0));
-    const commission = round(gross * (rate ?? 0));
-    return { count: rows.length, gross, commission, net: round(gross - commission), rate };
+    const collected = round(rows.reduce((s, r) => s + Math.max(0, Number(r.amountReceived ?? 0) - Number(r.refunded ?? 0)), 0));
+    const commission = round(collected * (rate ?? 0));
+    return { count: rows.length, collected, commission, net: round(collected - commission), rate };
   };
   const s = part(sessions, 'session');
   const m = part(orders, 'marketplace');
-  const sum = (status: string) => round(payouts.filter((p) => p.status === status).reduce((t, p) => t + Number(p.amount), 0));
+  const total = (rows: Record<string, unknown>[]) => round(rows.reduce((t, r) => t + Number(r.amount), 0));
+  const heldByTherapist = round(total(records) - total(refunds));
+  const sum = (status: string) => total(payouts.filter((p) => p.status === status));
   const earned = round(s.net + m.net);
   const paidOut = sum('paid');
   const processing = sum('processing');
-  return { sessions: s, marketplace: m, earned, paidOut, processing, balance: round(earned - paidOut - processing) };
+  return { sessions: s, marketplace: m, earned, heldByTherapist, paidOut, processing, balance: round(earned - heldByTherapist - paidOut - processing) };
 }
 
 export async function createPayout(db: Db, actor: Actor, proId: string, amountInput: number) {
@@ -148,6 +215,7 @@ export async function createPayout(db: Db, actor: Actor, proId: string, amountIn
   const { balance } = await therapistEarnings(db, proId);
   const amount = round(amountInput);
   if (!(amount > 0)) throw new ServiceError('Enter an amount.', { amount: 'Must be more than 0' });
+  if (balance <= 0) throw new ServiceError(balance < 0 ? `The therapist owes the platform $${-balance}; nothing to pay out.` : 'Nothing to pay out.');
   if (amount > balance) throw new ServiceError(`The balance is $${balance}.`, { amount: `At most $${balance}` });
   const payout = await auditedCreate(db, actor, 'payouts', {
     proId, amount, status: 'processing', ibanLast4: pro.payoutMethod.ibanLast4, createdBy: actor.id,

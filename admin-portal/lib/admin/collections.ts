@@ -215,6 +215,11 @@ export const COLLECTION_CONFIG: Record<CollectionName, CollectionConfig> = {
     description: 'Fees, commission, default country, Mirror safety and matching vocabulary.',
     columns: [], search: [], managedAt: { href: '/settings', label: 'Settings' },
   },
+  paymentRecords: {
+    label: 'Payments received', singular: 'Payment received', group: 'Billing', titleField: 'id',
+    description: 'Money received offline for sessions and orders.', managedAt: { href: '/money', label: 'Payments' },
+    columns: [], search: [],
+  },
   refunds: {
     label: 'Refunds', singular: 'Refund', group: 'Billing', titleField: 'id',
     description: 'Money given back to clients.', managedAt: { href: '/money', label: 'Payments' },

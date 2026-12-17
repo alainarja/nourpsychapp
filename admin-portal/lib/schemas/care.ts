@@ -2,7 +2,10 @@ import { z } from 'zod';
 import { base, dateKey, isoDateTime, money, ref, time } from './common';
 import { SESSION_MODES } from './people';
 
-// Session payment captured at checkout (card details are never stored, only brand/last4).
+export const PAYMENT_STATUSES = ['unpaid', 'partially_paid', 'paid'] as const;
+
+// Booking details from checkout. Payments are offline (cash, bank transfer): no card is charged in the
+// app, so brand/last4 stay null. What was actually received is in paymentRecords.
 const payment = z.strictObject({
   methodId: ref.nullable(),
   brand: z.string().nullable(),
@@ -23,9 +26,12 @@ export const appointmentSchema = z.strictObject({
   status: z.enum(['booked', 'completed', 'cancelled']),
   price: money,
   type: z.string(),
-  paymentStatus: z.enum(['unpaid', 'paid', 'partially_refunded', 'refunded']).optional(),
+  // Offline payments. Status follows amountReceived vs amountDue (an employer-covered session is due 0).
+  paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
+  amountDue: money.optional(), // missing = price
+  amountReceived: money.optional(),
   payment: payment.nullable().optional(),
-  refunded: money.optional(), // total refunded to the client so far
+  refunded: money.optional(), // money given back by hand, shown separately from the status
   cancelledBy: z.enum(['client', 'pro', 'admin']).optional(),
   cancelledAt: isoDateTime.optional(),
   cancelReason: z.string().optional(),

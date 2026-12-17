@@ -7,6 +7,7 @@ import { sendBroadcast, type Audience } from '@/lib/services/broadcasts';
 import { ServiceError } from '@/lib/services/common';
 import { closeReport, editReviewReply, setReviewHidden, type ReportAction } from '@/lib/services/moderation';
 import {
+  recordPayment, removePaymentRecord, type PaymentInput,
   approveRefundRequest, createPayout, declineRefundRequest, markPayoutFailed, markPayoutPaid, refundPayment,
 } from '@/lib/services/money';
 
@@ -47,12 +48,31 @@ export async function completeAppointmentAction(id: string): Promise<ActionState
   }));
 }
 
+// ── Payments received (offline) ───────────────────────────────────────────
+
+export async function recordPaymentAction(kind: 'session' | 'order', id: string, _prev: ActionState, form: FormData): Promise<ActionState> {
+  return done(await runAction(form, async (db, actor) => {
+    const r = await recordPayment(db, actor, {
+      kind, targetId: id, amount: amount(form), method: text(form, 'method') as PaymentInput['method'],
+      receivedBy: text(form, 'receivedBy') === 'therapist' ? 'therapist' : 'platform', receivedOn: text(form, 'receivedOn'), note: text(form, 'note'),
+    });
+    return { message: `$${r.amount} recorded.` };
+  }));
+}
+
+export async function removePaymentAction(id: string): Promise<ActionState> {
+  return done(await runAction(undefined, async (db, actor) => {
+    await removePaymentRecord(db, actor, id);
+    return { message: 'Removed.' };
+  }));
+}
+
 // ── Refunds ─────────────────────────────────────────────────────────────────
 
 export async function refundAction(kind: 'session' | 'order', id: string, _prev: ActionState, form: FormData): Promise<ActionState> {
   return done(await runAction(form, async (db, actor) => {
-    const refund = await refundPayment(db, actor, { kind, targetId: id, amount: amount(form), reason: text(form, 'reason') });
-    return { message: `Refund of $${refund.amount} recorded and the client was notified. Send the money back through the payment provider.` };
+    const refund = await refundPayment(db, actor, { kind, targetId: id, amount: amount(form), reason: text(form, 'reason'), paidBy: text(form, 'paidBy') === 'therapist' ? 'therapist' : 'platform' });
+    return { message: `Refund of $${refund.amount} recorded and the client was notified.` };
   }));
 }
 

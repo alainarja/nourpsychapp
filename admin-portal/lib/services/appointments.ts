@@ -6,7 +6,7 @@ import { emails } from '../email/templates';
 import type { Doc } from '../schemas';
 import { auditedUpdate, getUser, notify, ServiceError, todayKey, type Actor } from './common';
 import { emailUser } from './mail';
-import { refundPayment } from './money';
+import { paymentState, refundPayment } from './money';
 
 export type Appointment = Doc<'appointments'>;
 
@@ -17,14 +17,8 @@ const timeLabel = (t: string) => {
 const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 export const slotLabel = (a: { date: string; time: string }) => `${dayLabel(a.date)} at ${timeLabel(a.time)}`;
 
-// What the client paid for this session. Demo sessions booked before checkout existed carry no
-// payment record; they count as paid at the session price.
-export function paidAmount(a: Appointment) {
-  if (a.paymentStatus === 'unpaid') return 0;
-  if (a.payment) return a.payment.amount;
-  return a.price;
-}
-export const refundableAmount = (a: Appointment) => Math.max(0, Math.round((paidAmount(a) - (a.refunded ?? 0)) * 100) / 100);
+// Money received for the session and not given back yet.
+export const refundableAmount = (a: Appointment) => paymentState(a).refundable;
 
 export async function requireAppointment(db: Db, id: string) {
   const a = await repository(db, 'appointments').get(id);
@@ -58,7 +52,7 @@ export async function cancelAppointment(db: Db, actor: Actor, id: string, input:
   }
   const [pro, client] = await Promise.all([getUser(db, a.proId), getUser(db, a.clientId)]);
   const when = slotLabel(a);
-  const money = refunded ? ` A refund of $${refunded} is on its way.` : coverageReturned ? ' The session was returned to your employer plan.' : '';
+  const money = refunded ? ` We’ll give back the $${refunded} you paid.` : coverageReturned ? ' The session was returned to your employer plan.' : '';
   await notify(db, a.clientId, { title: 'Session cancelled', body: `Your session with ${pro?.name ?? 'your therapist'} on ${when} was cancelled. ${reason}.${money}`, type: 'cancellation', link: '/client/therapy' });
   await notify(db, a.proId, { title: 'Session cancelled', body: `The session with ${client?.name ?? 'your client'} on ${when} was cancelled by Shift & Thrive. ${reason}.`, type: 'cancellation', link: '/pro/calendar' });
   await emailUser(db, a.clientId, (u) => emails.generic('session_cancelled', u.email, 'Your session was cancelled', 'Your session was cancelled',

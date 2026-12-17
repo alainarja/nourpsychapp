@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PAYMENT_STATUSES } from './care';
 import { base, count, dateKey, isoDateTime, money, ref, time } from './common';
 
 export const productSchema = z.strictObject({
@@ -35,12 +36,28 @@ export const orderSchema = z.strictObject({
   sellerId: ref,
   price: money,
   payment: z.record(z.string(), z.unknown()).nullable().optional(),
-  status: z.enum(['paid', 'partially_refunded', 'refunded']).optional(),
-  refunded: money.optional(), // total refunded so far
+  paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
+  amountDue: money.optional(), // missing = price
+  amountReceived: money.optional(),
+  refunded: money.optional(), // money given back by hand
 });
 
-// Money given back to a client. One record per refund (a payment can be refunded in parts).
-// Until a payment provider is connected, this records the decision; the transfer is done by hand.
+// Money received offline for a session or an order (cash, bank transfer …). Recorded by an admin, or by
+// the therapist for their own sessions. Who received it decides who owes whom (see therapistEarnings).
+export const paymentRecordSchema = z.strictObject({
+  ...base,
+  kind: z.enum(['session', 'order']),
+  targetId: ref,
+  payerId: ref,
+  amount: money.refine((n) => n > 0, 'Must be more than 0'),
+  method: z.enum(['cash', 'bank_transfer', 'card_terminal', 'other']),
+  receivedBy: z.enum(['platform', 'therapist']),
+  receivedOn: dateKey,
+  note: z.string().optional(),
+  recordedBy: ref,
+});
+
+// Money given back to a client by hand. One record per refund (a payment can be refunded in parts).
 export const refundSchema = z.strictObject({
   ...base,
   kind: z.enum(['session', 'order']),
@@ -48,6 +65,7 @@ export const refundSchema = z.strictObject({
   userId: ref, // who gets the money
   amount: money.refine((n) => n > 0, 'Must be more than 0'),
   reason: z.string().min(1),
+  paidBy: z.enum(['platform', 'therapist']).default('platform'), // who handed the money back
   requestId: ref.optional(),
   createdBy: ref,
 });

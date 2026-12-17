@@ -9,7 +9,9 @@
     "status": "completed",
     "price": 60,
     "type": "Individual Therapy",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 60
   },
   {
     "id": "appt_pro_nour_client_omar_-21_12:00",
@@ -21,7 +23,9 @@
     "status": "completed",
     "price": 60,
     "type": "CBT Session",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 60
   },
   {
     "id": "appt_pro_nour_client_layla_-24_15:00",
@@ -33,7 +37,9 @@
     "status": "completed",
     "price": 60,
     "type": "Follow-up",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 60
   },
   {
     "id": "appt_pro_nour_client_hadi_-26_11:00",
@@ -45,7 +51,9 @@
     "status": "completed",
     "price": 60,
     "type": "Individual Therapy",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 60
   },
   {
     "id": "appt_pro_nour_client_nadine_-6_14:00",
@@ -57,7 +65,9 @@
     "status": "completed",
     "price": 60,
     "type": "Individual Therapy",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 60
   },
   {
     "id": "appt_pro_nour_client_sara_-3_10:00",
@@ -69,7 +79,9 @@
     "status": "completed",
     "price": 60,
     "type": "Individual Therapy",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 60
   },
   {
     "id": "appt_pro_nour_client_omar_-2_12:00",
@@ -81,7 +93,9 @@
     "status": "completed",
     "price": 60,
     "type": "CBT Session",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 60
   },
   {
     "id": "appt_pro_nour_client_rami_-120_16:00",
@@ -93,7 +107,9 @@
     "status": "completed",
     "price": 60,
     "type": "Individual Therapy",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 60
   },
   {
     "id": "appt_pro_nour_client_sara_0_10:00",
@@ -105,7 +121,9 @@
     "status": "booked",
     "price": 60,
     "type": "Individual Therapy",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "unpaid",
+    "amountReceived": 0
   },
   {
     "id": "appt_pro_nour_client_omar_0_12:00",
@@ -117,7 +135,9 @@
     "status": "booked",
     "price": 60,
     "type": "CBT Session",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "unpaid",
+    "amountReceived": 0
   },
   {
     "id": "appt_pro_nour_client_layla_0_15:00",
@@ -129,7 +149,9 @@
     "status": "booked",
     "price": 60,
     "type": "Follow-up",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "unpaid",
+    "amountReceived": 0
   },
   {
     "id": "appt_pro_nour_client_hadi_2_11:00",
@@ -141,7 +163,9 @@
     "status": "booked",
     "price": 60,
     "type": "Individual Therapy",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "unpaid",
+    "amountReceived": 0
   },
   {
     "id": "appt_pro_nour_client_nadine_3_14:00",
@@ -153,7 +177,9 @@
     "status": "booked",
     "price": 60,
     "type": "Individual Therapy",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "unpaid",
+    "amountReceived": 0
   },
   {
     "id": "appt_pro_nour_client_bella_5_10:00",
@@ -165,7 +191,9 @@
     "status": "booked",
     "price": 60,
     "type": "Individual Therapy",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "unpaid",
+    "amountReceived": 0
   },
   {
     "id": "appt_pro_sarah_client_bella_-14_11:00",
@@ -177,7 +205,9 @@
     "status": "completed",
     "price": 70,
     "type": "Individual Therapy",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 70
   },
   {
     "id": "appt_pro_karim_client_hadi_-10_11:00",
@@ -189,7 +219,9 @@
     "status": "completed",
     "price": 90,
     "type": "Medication review",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 90
   },
   {
     "id": "appt_pro_karim_client_hadi_4_11:00",
@@ -201,7 +233,9 @@
     "status": "booked",
     "price": 90,
     "type": "Medication review",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "unpaid",
+    "amountReceived": 0
   },
   {
     "id": "appt_pro_karim_client_bella_-30_12:00",
@@ -213,6 +247,8 @@
     "status": "completed",
     "price": 90,
     "type": "Psychiatric assessment",
-    "createdAt": "@iso:0:10:24"
+    "createdAt": "@iso:0:10:24",
+    "paymentStatus": "paid",
+    "amountReceived": 90
   }
 ]
