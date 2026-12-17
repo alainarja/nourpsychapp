@@ -4,10 +4,8 @@ import { Text, View } from 'react-native';
 import { MessagesButton, NotificationBell } from '../../../components/NotificationBell';
 import { Avatar, Button, Card, Divider, Header, Input, MenuRow, Row, Screen, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
-import { db } from '../../../db/db';
-import { seedIfNeeded } from '../../../db/seed';
 import { LANGUAGES, useI18n } from '../../../i18n';
-import { confirm } from '../../../utils/alert';
+import { confirm, notify } from '../../../utils/alert';
 
 export default function Profile() {
   const { user, updateProfile, signOut } = useAuth();
@@ -17,8 +15,12 @@ export default function Profile() {
 
   const saveName = async () => {
     if (!name.trim()) return;
-    await updateProfile({ name: name.trim() });
-    setEditing(false);
+    try {
+      await updateProfile({ name: name.trim() });
+      setEditing(false);
+    } catch (e) {
+      notify('Couldn’t save', e.message);
+    }
   };
 
   const logout = () =>
@@ -26,14 +28,6 @@ export default function Profile() {
       await signOut();
       router.replace('/welcome');
     }, t('common.signOut'));
-
-  const resetDemo = () =>
-    confirm('Reset demo data?', 'This erases everything stored on this device and restores the demo data.', async () => {
-      await signOut();
-      await db.reset();
-      await seedIfNeeded();
-      router.replace('/welcome');
-    }, 'Reset', true);
 
   return (
     <Screen>
@@ -72,7 +66,6 @@ export default function Profile() {
       <Card style={{ marginTop: 16, paddingVertical: 4 }}>
         <MenuRow icon="bag-handle-outline" title="My Purchases" onPress={() => router.push('/client/purchases')} />
         <MenuRow icon="receipt-outline" title="Receipts & invoices" onPress={() => router.push('/receipts')} />
-        <MenuRow icon="card-outline" title={t('settings.payments')} subtitle={t('settings.payments.sub')} onPress={() => router.push('/settings/payments')} />
       </Card>
 
       <Card style={{ marginTop: 16, paddingVertical: 4 }}>
@@ -82,7 +75,6 @@ export default function Profile() {
         <MenuRow icon="language-outline" title={t('settings.language')} subtitle={LANGUAGES.find((l) => l.value === lang)?.native} onPress={() => router.push('/settings/language')} />
         <MenuRow icon="settings-outline" title={t('common.settings')} onPress={() => router.push('/settings')} />
         <Divider style={{ marginVertical: 4 }} />
-        <MenuRow icon="refresh-outline" title="Reset demo data" onPress={resetDemo} />
         <MenuRow icon="log-out-outline" title={t('common.signOut')} danger onPress={logout} />
       </Card>
     </Screen>

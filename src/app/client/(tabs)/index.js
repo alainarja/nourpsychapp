@@ -1,12 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { MessagesButton, NotificationBell } from '../../../components/NotificationBell';
 import { Avatar, Badge, Card, IconTile, Row, Screen, SectionTitle, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
-import { MOODS, apptDateTime, sortByDateTime } from '../../../db/actions';
-import { db, useCollection } from '../../../db/db';
+import { api, useApi, useInvalidate } from '../../../api/hooks';
+import { MOODS } from '../../../utils/sessions';
 import { colors, fonts, radius } from '../../../theme';
 import { dateKey, greeting, longDate, timeLabel } from '../../../utils/date';
 
@@ -19,27 +18,21 @@ const TILES = [
 ];
 
 export default function ClientHome() {
-  const { user } = useAuth();
-  const { data: moods } = useCollection('moods');
-  const { data: appointments } = useCollection('appointments');
-  const { data: users } = useCollection('users');
+  const { user, account } = useAuth();
+  const invalidate = useInvalidate();
+  const { data: moods } = useApi('/me/moods?limit=1');
+  const { data: upcoming } = useApi('/me/appointments?when=upcoming&limit=1');
 
-  const todayMood = useMemo(
-    () => moods.find((m) => m.userId === user.id && dateKey(new Date(m.createdAt)) === dateKey()),
-    [moods, user.id],
-  );
-
-  const next = useMemo(() => {
-    const now = new Date();
-    const upcoming = appointments.filter((a) => a.clientId === user.id && a.status === 'booked' && apptDateTime(a) >= now);
-    return sortByDateTime(upcoming)[0];
-  }, [appointments, user.id]);
-  const nextPro = next && users.find((u) => u.id === next.proId);
-  const org = user.orgId ? users.find((u) => u.id === user.orgId && u.role === 'org') : null;
+  const latest = moods?.items[0];
+  const todayMood = latest && dateKey(new Date(latest.createdAt)) === dateKey() ? latest : null;
+  const next = upcoming?.items[0];
+  const nextPro = next?.with;
+  const org = account.employerPlan ? { name: account.employerPlan.orgName } : null;
 
   const logMood = async (mood) => {
-    if (todayMood) await db.update('moods', todayMood.id, { mood });
-    else await db.insert('moods', { userId: user.id, mood, note: '' });
+    if (todayMood) await api('PATCH', `/me/moods/${todayMood.id}`, { mood });
+    else await api('POST', '/me/moods', { mood, note: '' });
+    invalidate('/me/moods', '/me/journey');
   };
 
   const logged = MOODS.find((m) => m.value === todayMood?.mood);

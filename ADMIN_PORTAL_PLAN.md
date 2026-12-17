@@ -49,7 +49,7 @@ Put the portal in this repo as a sibling folder, so it can read `src/db/seed-dat
 
 ```
 shiftandthrive/
-  src/                  Expo app (unchanged until Phase 6)
+  src/                  Expo app (talks to /api/v1 since Phase 6)
   admin-portal/         Next.js app
     app/(auth)/login
     app/(portal)/...    admin pages
@@ -183,8 +183,18 @@ The service layer gets a public, authenticated JSON API shaped around the app's 
 
 **Done when:** every app flow has a tested endpoint.
 
-### Phase 6 — Connect the Expo app
+### Phase 6 — Connect the Expo app ✅ done
 
+Built with one change of plan (client decision, 17 Dec 2026): **API only**. The offline mode was removed instead of kept as a fallback; for demos, run the portal locally (`npm run dev` seeds the demo data). Notes:
+- `src/api/client.js` (fetch, token refresh, sign-out on failure) and `src/api/hooks.js` (React Query: `useApi`, `useInvalidate`). Tokens in `expo-secure-store` (`localStorage` on web). `EXPO_PUBLIC_API_URL` defaults to `http://localhost:3000`.
+- Every screen reads scoped endpoints with loading and error states. `src/db/db.js`, `actions.js`, `seed.js` and the "Reset demo data" buttons are gone; pure helpers moved to `src/utils/sessions.js`, and the language choice to `src/utils/prefs.js`. `src/db/seed-data/` stays for the portal's seed.
+- The app's admin area was removed (admins use the portal). Organizations can't sign up in the app; they're created in the portal and use a setup code. Their plan, seats and provider network are read-only in the app.
+- Checkout has no card step: it confirms the booking or order, which starts as "not paid", and explains how to pay offline. Badges show paid / partially paid / not paid. The card settings page was removed.
+- Therapist payouts are read-only in the app (the admin creates them). Bank details are sent once; the server keeps the last 4 IBAN digits.
+- Security settings: turning two-step sign-in on or off needs the password. Login alerts live in `notificationPrefs`. "Sign out other devices" works. Privacy: data export from `GET /me/export`; deleting the account needs the password.
+- Not built: resending an organization invite (invited people are covered once they sign up with that email), file uploads (verification documents and products record names only), push notifications (the bell and messages poll every 10–60 s).
+
+Original plan:
 - `EXPO_PUBLIC_API_URL` set → the app uses `src/db/api.js` (fetch client + token storage). Not set → the current offline mode keeps working.
 - Replace whole-collection reads screen by screen with the scoped endpoints, using React Query for caching and refresh. Do it one role area at a time: client → pro → org → admin.
 - Swap `AuthContext` internals for API calls. Store tokens in `expo-secure-store`.

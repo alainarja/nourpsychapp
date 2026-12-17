@@ -1,6 +1,6 @@
 # Shift & Thrive — Admin Portal & API
 
-Next.js app that will be the admin portal and the backend API for the Expo app in the parent folder.
+Next.js app: the admin portal and the backend API for the Expo app in the parent folder (see [`../README.md`](../README.md) to run both).
 See [`../ADMIN_PORTAL_PLAN.md`](../ADMIN_PORTAL_PLAN.md) for the phased plan.
 
 ## Run it
@@ -67,7 +67,11 @@ JSON API for the Expo app under `/api/v1`. Routes are declared in `lib/api/endpo
 | Client | `GET /pros` (approved only; `?covered=1` for the employer network), `GET /pros/:id`, `GET /pros/:id/slots?date=`, favorites, `GET /me/appointments?when=`, `POST /appointments` (not paid; employer-covered when eligible), `POST /appointments/:id/cancel / reschedule / review`, `POST /refund-requests`, `GET /products`, `POST /products/:id/purchase`, `GET /me/purchases`, moods, goals, `GET /me/journey`, assessments (scored on the server), Mirror, medications (taken / reminders) |
 | Therapist | `GET /pro/dashboard`, `/pro/calendar`, `/pro/clients`, `/pro/clients/:id`, notes, clinical profile, assessments, medications and prescriptions (psychiatrists), `POST /appointments/:id/complete`, `POST /appointments/:id/payments` and `/orders/:id/payments` (money they received), `DELETE /payments/:id`, reviews and replies, products (every change goes to review), `/pro/sales`, `/pro/earnings`, `POST /pro/verification` |
 | Organization | `GET /org/dashboard` (totals only; groups under 5 hidden), `GET/POST /org/members`, `PUT /org/members/:id/active`, `DELETE /org/members/:id`, `GET /org/providers` |
-| Shared | `GET /me/threads`, `GET/POST /messages/:userId` (needs a session together), `POST /messages/:userId/read`, `POST /reports` |
+| Shared | `GET /me/threads`, `GET/POST /messages/:userId` (needs a session together; includes today's online session for the call button), `POST /messages/:userId/read`, `GET /me/contacts`, `GET /me/receipts` (+`/:id`; clients: purchases, therapists: completed sessions and sales), `GET /me/export` (all my data), `POST /auth/sign-out-others`, `POST /reports` |
+
+Added while connecting the app (Phase 6): `GET /pros/:id/slots?from=&days=` (up to 31 days in one call), `canMessage` on `GET /pros/:id`, the review on `GET /appointments/:id`, `GET /pro/growth`, sold counts on `GET /pro/products`, `DELETE /pro/prescriptions/:id` (drafts), `PATCH /me/moods/:id`, `DELETE /me/mirror`, `GET /pro/products/:id`. Mirror's goal-setting turn runs on the server: when Mirror asks for a goal, the next message is saved as a goal.
+
+**CORS:** the API answers browser preflights for the app's web build. In development any origin is allowed; in production only the origins listed in `API_CORS_ORIGINS` (comma-separated).
 
 Notification preferences (`notificationPrefs`) are respected for every notification the server creates; cancellations and account notices always go through. `tests/api.test.ts` calls every route and fails if one is left untested.
 

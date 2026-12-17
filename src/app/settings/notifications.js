@@ -20,7 +20,7 @@ export default function NotificationSettings() {
   const { user, updateProfile } = useAuth();
   const { t } = useI18n();
   const prefs = { ...DEFAULT_NOTIFICATION_PREFS, ...user.notificationPrefs };
-  const set = (k) => (v) => updateProfile({ notificationPrefs: { ...prefs, [k]: v } });
+  const set = (k) => (v) => updateProfile({ notificationPrefs: { ...prefs, [k]: v } }).catch(() => {});
   const isPro = user.role === 'pro';
 
   return (

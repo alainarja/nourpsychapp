@@ -3,68 +3,70 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Avatar, Button, EmptyState, Row, styles } from '../../components/ui';
+import { Avatar, Button, EmptyState, Loading, Row, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { isCrisis } from '../../data/mirror';
-import { markThreadRead, sendMessage, threadKey } from '../../db/actions';
-import { useCollection } from '../../db/db';
+import { api, useApi, useInvalidate } from '../../api/hooks';
 import { colors, radius } from '../../theme';
 import { comingSoon, notify } from '../../utils/alert';
 import { clockTime, dayLabel } from '../../utils/chat';
-import { dateKey, todayKey } from '../../utils/date';
+import { dateKey } from '../../utils/date';
 
 export default function Thread() {
   const { userId } = useLocalSearchParams();
   const { user } = useAuth();
-  const { data: messages } = useCollection('messages');
-  const { data: users } = useCollection('users');
-  const { data: appointments } = useCollection('appointments');
+  const invalidate = useInvalidate();
+  const path = `/messages/${encodeURIComponent(userId)}`;
+  // Polled while the conversation is open; there are no push updates yet.
+  const q = useApi(`${path}?limit=50`, { refetchInterval: 10000 });
   const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
   const [showCrisis, setShowCrisis] = useState(false);
   const scrollRef = useRef(null);
 
-  const other = users.find((u) => u.id === userId);
-  const key = threadKey(user.id, userId);
-  const thread = useMemo(
-    () => messages.filter((m) => m.threadId === key).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)),
-    [messages, key],
-  );
+  const other = q.data?.with;
+  // The API returns newest first.
+  const thread = useMemo(() => [...(q.data?.items ?? [])].reverse(), [q.data]);
   const unreadCount = thread.filter((m) => m.toId === user.id && !m.read).length;
 
   useEffect(() => {
-    if (unreadCount) markThreadRead(user.id, userId);
-  }, [unreadCount, user.id, userId]);
+    if (unreadCount) api('POST', `${path}/read`).then(() => invalidate('/me/threads')).catch(() => {});
+  }, [unreadCount, path, invalidate]);
 
   // Today's booked online session between the two of us, if any.
-  const todaysCall = useMemo(
-    () => appointments.find((a) =>
-      a.status === 'booked' && a.mode === 'online' && a.date === todayKey()
-      && ((a.clientId === user.id && a.proId === userId) || (a.proId === user.id && a.clientId === userId))),
-    [appointments, user.id, userId],
-  );
+  const todaysCall = q.data?.callToday;
 
   const startCall = () => {
-    if (todaysCall) router.push(`/call/${todaysCall.id}`);
+    if (todaysCall) router.push(`/call/${todaysCall}`);
     else notify('No session today', 'Video calls are available during booked online sessions.');
   };
 
   const send = async () => {
     const body = text.trim();
-    if (!body) return;
+    if (!body || sending) return;
     setText('');
     if (user.role === 'client' && isCrisis(body)) setShowCrisis(true);
-    await sendMessage(user.id, userId, body);
+    setSending(true);
+    try {
+      await api('POST', path, { text: body });
+      await invalidate(path, '/me/threads');
+    } catch (e) {
+      setText(body);
+      notify('Message not sent', e.message);
+    } finally {
+      setSending(false);
+    }
   };
 
   if (!other) {
     return (
       <SafeAreaView style={styles.screen}>
-        <EmptyState title="Conversation not found" action="Back" onAction={() => router.back()} />
+        {q.isLoading ? <Loading /> : <EmptyState title="Conversation not found" message={q.error?.message} action="Back" onAction={() => router.back()} />}
       </SafeAreaView>
     );
   }
 
-  let lastDay = null;
+  const separators = thread.map((m, i) => i === 0 || dateKey(new Date(m.createdAt)) !== dateKey(new Date(thread[i - 1].createdAt)));
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
@@ -88,14 +90,15 @@ export default function Thread() {
           contentContainerStyle={{ padding: 16, gap: 6 }}
           onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
         >
+          {q.data && !q.data.canReply && (
+            <Text style={[styles.muted, { textAlign: 'center', marginBottom: 8 }]}>You can reply once you have a session booked together.</Text>
+          )}
           {thread.length === 0 && (
             <Text style={[styles.muted, { textAlign: 'center', marginTop: 24 }]}>Say hello to {other.name.split(' ')[0]}.</Text>
           )}
-          {thread.map((m) => {
+          {thread.map((m, i) => {
             const mine = m.fromId === user.id;
-            const day = dateKey(new Date(m.createdAt));
-            const separator = day !== lastDay;
-            lastDay = day;
+            const separator = separators[i];
             return (
               <View key={m.id}>
                 {separator && <Text style={[styles.muted, { textAlign: 'center', fontSize: 12, marginVertical: 10 }]}>{dayLabel(m.createdAt)}</Text>}
@@ -118,9 +121,9 @@ export default function Thread() {
 
         {showCrisis && (
           <View style={{ marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: radius.md, backgroundColor: colors.dangerSoft }}>
-            <Text style={[styles.body, { color: colors.danger, fontWeight: '700' }]}>You don't have to wait for a reply</Text>
+            <Text style={[styles.body, { color: colors.danger, fontWeight: '700' }]}>You don’t have to wait for a reply</Text>
             <Text style={[styles.muted, { marginTop: 2 }]}>
-              Your therapist may not see this right away. If you're thinking about hurting yourself, please reach out now.
+              Your therapist may not see this right away. If you’re thinking about hurting yourself, please reach out now.
             </Text>
             <Row style={{ marginTop: 10 }}>
               <Button small title="Get help now" icon="call" style={{ flex: 1, backgroundColor: colors.danger }} onPress={() => router.push('/crisis')} />

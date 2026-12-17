@@ -1,31 +1,27 @@
 import { router } from 'expo-router';
-import { useMemo } from 'react';
 import { Text, View } from 'react-native';
-import { Card, EmptyState, Header, ProductCover, Row, Screen, styles } from '../../components/ui';
+import { Card, EmptyState, Header, ProductCover, QueryView, Row, Screen, styles } from '../../components/ui';
+import { PayBadge } from '../../components/PayBadge';
 import { useAuth } from '../../context/AuthContext';
-import { useCollection } from '../../db/db';
+import { useApi } from '../../api/hooks';
 import { colors } from '../../theme';
 import { dateKey, shortDate } from '../../utils/date';
 
 export default function Purchases() {
-  const { user } = useAuth();
-  const { data: orders } = useCollection('orders');
-  const { data: products } = useCollection('products');
-
-  const mine = useMemo(
-    () => orders.filter((o) => o.buyerId === user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [orders, user.id],
-  );
+  useAuth();
+  const q = useApi('/me/purchases?limit=50');
+  const mine = q.data?.items ?? [];
 
   return (
     <Screen>
       <Header title="My Purchases" subtitle="Your guides, tools and recordings." back />
+      <QueryView query={q}>
       {mine.length === 0 ? (
         <EmptyState icon="bag-handle-outline" title="No purchases yet" action="Browse Marketplace" onAction={() => router.push('/client/explore')} />
       ) : (
         <View style={{ gap: 12 }}>
           {mine.map((o) => {
-            const p = products.find((x) => x.id === o.productId);
+            const p = o.product;
             return (
               <Card key={o.id} onPress={p ? () => router.push(`/client/product/${p.id}`) : undefined}>
                 <Row gap={12}>
@@ -36,11 +32,13 @@ export default function Purchases() {
                   </View>
                   <Text style={{ fontWeight: '700', color: colors.primary }}>${o.price}</Text>
                 </Row>
+                {o.price > 0 && <PayBadge pay={o.pay} style={{ marginTop: 8 }} />}
               </Card>
             );
           })}
         </View>
       )}
+      </QueryView>
     </Screen>
   );
 }

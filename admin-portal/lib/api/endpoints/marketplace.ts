@@ -74,10 +74,10 @@ api.user('POST', '/products/:id/purchase', async ({ db, user, params }) => {
 
 api.user('GET', '/me/purchases', async ({ db, user, url }) => {
   const page = await pageOf(db, 'orders', { buyerId: user._id }, url);
-  const ids = page.items.map((o) => String((o as { productId: string }).productId));
+  const ids = page.items.map((o) => String(o.productId));
   const rows = await products(db).find({ _id: { $in: ids } }).toArray();
   const byId = Object.fromEntries(rows.map((r) => [r._id, { id: r._id, title: r.title, category: r.category, format: r.format, date: r.date, time: r.time, mode: r.mode }]));
-  return { ...page, items: page.items.map((o) => ({ ...(o as object), product: byId[String((o as { productId: string }).productId)] ?? null, pay: paymentState(o as never) })) };
+  return { ...page, items: page.items.map((o) => ({ ...o, product: byId[String(o.productId)] ?? null, pay: paymentState(o as never) })) };
 }, ['client']);
 
 // ── Seller (therapist) ──────────────────────────────────────────────────────
@@ -87,9 +87,22 @@ const productBody = z.strictObject({
   description: z.string().max(5000).default(''), price: z.number().min(0).max(10_000), resourceType: z.string().max(60).optional(),
   format: z.enum(['live', 'recorded']).optional(), duration: z.number().int().positive().max(1440).optional(), date: z.iso.date().optional(),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(), mode: z.enum(['online', 'in-person']).optional(), seats: z.number().int().min(0).max(10_000).optional(),
+  location: z.string().max(200).optional(),
 });
 
-api.user('GET', '/pro/products', async ({ db, user, url }) => pageOf(db, 'products', { sellerId: user._id }, url), ['pro']);
+api.user('GET', '/pro/products/:id', async ({ db, user, params }) => {
+  const p = await products(db).findOne({ _id: params.id, sellerId: user._id });
+  if (!p) throw notFound();
+  return { ...toApi(p), sold: await orders(db).countDocuments({ productId: p._id }) };
+}, ['pro']);
+
+api.user('GET', '/pro/products', async ({ db, user, url }) => {
+  const page = await pageOf(db, 'products', { sellerId: user._id }, url);
+  const ids = page.items.map((p) => p.id);
+  const counts = await orders(db).aggregate<{ _id: string; n: number }>([{ $match: { productId: { $in: ids } } }, { $group: { _id: '$productId', n: { $sum: 1 } } }]).toArray();
+  const sold = Object.fromEntries(counts.map((c) => [c._id, c.n]));
+  return { ...page, items: page.items.map((p) => ({ ...p, sold: sold[p.id] ?? 0 })) };
+}, ['pro']);
 
 // New products wait for an admin review before clients see them.
 api.user('POST', '/pro/products', async ({ req, db, user }) => {
@@ -123,7 +136,7 @@ api.user('DELETE', '/pro/products/:id', async ({ db, user, params }) => {
 
 api.user('GET', '/pro/sales', async ({ db, user, url }) => {
   const page = await pageOf(db, 'orders', { sellerId: user._id }, url);
-  const items = page.items as { buyerId: string; productId: string }[];
+  const items = page.items.map((o) => ({ ...o, buyerId: String(o.buyerId), productId: String(o.productId) }));
   const [buyers, prods] = await Promise.all([
     db.collection<StoredDoc>('users').find({ _id: { $in: items.map((o) => o.buyerId) } }, { projection: { name: 1 } }).toArray(),
     products(db).find({ _id: { $in: items.map((o) => o.productId) } }, { projection: { title: 1 } }).toArray(),

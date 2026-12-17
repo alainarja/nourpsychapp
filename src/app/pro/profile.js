@@ -4,7 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { Avatar, Badge, Button, Card, ChipGroup, Header, Input, Rating, Row, Screen, SectionTitle, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { AGE_GROUPS, GENDERS, MODALITIES, SERVICES, SPECIALTIES } from '../../data/matching';
-import { LANGUAGES } from '../../db/actions';
+import { LANGUAGES } from '../../utils/sessions';
 import { colors } from '../../theme';
 import { comingSoon, notify } from '../../utils/alert';
 
@@ -39,10 +39,15 @@ export default function ProProfile() {
     if (!form.sessionTypes.length) return notify('Choose at least one session type');
     if (form.sessionTypes.includes('in-person') && !form.location.trim()) return notify('Add the city where you see clients in person');
     setBusy(true);
-    await updateProfile({ ...form, name: form.name.trim(), title: form.title.trim(), about: form.about.trim(), location: form.location.trim(), price });
-    setBusy(false);
-    notify('Profile saved');
-    router.back();
+    try {
+      await updateProfile({ ...form, name: form.name.trim(), title: form.title.trim(), about: form.about.trim(), location: form.location.trim(), price });
+      notify('Profile saved');
+      router.back();
+    } catch (e) {
+      notify('Couldn’t save', e.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (

@@ -1,5 +1,5 @@
 // Loads the mobile app's demo data (src/db/seed-data/*.json) into MongoDB.
-// Same token rules as the app's src/db/seed.js, except passwords get a real argon2 hash.
+// Tokens (@day, @iso, @hash) are resolved at load time; passwords get a real argon2 hash.
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from 'mongodb';

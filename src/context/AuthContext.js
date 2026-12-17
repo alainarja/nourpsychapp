@@ -1,14 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { db, useCollection } from '../db/db';
-import { seedIfNeeded } from '../db/seed';
-import { hashPassword } from '../utils/hash';
+// Signed-in user and account actions, backed by the API (admin-portal /api/v1).
+// Screens use the same functions as before; the server now enforces every rule.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { api, loadTokens, saveTokens, setSignedOutHandler } from '../api/client';
+import { queryClient } from '../api/hooks';
 
 const AuthContext = createContext(null);
 
-// UI-only stand-in for codes that the backend will email/SMS (verification, reset, 2FA).
-export const DEMO_CODE = '123456';
-
-export const HOME_BY_ROLE = { client: '/client', pro: '/pro', org: '/org', admin: '/admin' };
+export const HOME_BY_ROLE = { client: '/client', pro: '/pro', org: '/org' };
 
 // Where a signed-in user must go before reaching their home (null = nothing pending).
 export function onboardingRoute(user) {
@@ -18,151 +16,131 @@ export function onboardingRoute(user) {
   return null;
 }
 
-export const homeFor = (user) => onboardingRoute(user) ?? HOME_BY_ROLE[user.role] ?? '/welcome';
+// A therapist who isn't approved yet only has the approval area.
+export const isPendingPro = (user) => user?.role === 'pro' && !user.verified;
 
-// Collections holding per-user data, removed on account deletion.
-const USER_DATA = {
-  appointments: (r, id) => r.clientId === id || r.proId === id,
-  moods: (r, id) => r.userId === id,
-  goals: (r, id) => r.userId === id,
-  chats: (r, id) => r.userId === id,
-  assessments: (r, id) => r.userId === id,
-  favorites: (r, id) => r.userId === id,
-  notifications: (r, id) => r.userId === id,
-  messages: (r, id) => r.fromId === id || r.toId === id,
-  paymentMethods: (r, id) => r.userId === id,
-  notes: (r, id) => r.proId === id || r.clientId === id,
-  medications: (r, id) => r.clientId === id || r.proId === id,
-  reviews: (r, id) => r.clientId === id,
-  medLogs: (r, id) => r.userId === id,
-  medReminders: (r, id) => r.userId === id,
-  prescriptions: (r, id) => r.clientId === id || r.proId === id,
-  clinicalProfiles: (r, id) => r.clientId === id || r.proId === id,
-  payouts: (r, id) => r.proId === id,
-  orgMembers: (r, id) => r.userId === id || r.orgId === id,
-};
-
-const pwError = (pw) => (pw.length < 6 ? 'Password must be at least 6 characters.' : null);
+export const homeFor = (user) => onboardingRoute(user) ?? (isPendingPro(user) ? '/pro/verification' : HOME_BY_ROLE[user.role] ?? '/welcome');
 
 export function AuthProvider({ children }) {
   const [ready, setReady] = useState(false);
-  const [userId, setUserId] = useState(null);
-  const [pending2FA, setPending2FA] = useState(null); // user id awaiting a 2FA code
-  const { data: users, loading: usersLoading } = useCollection('users');
+  const [user, setUser] = useState(null);
+  const [account, setAccount] = useState({}); // extras from GET /me: employerPlan, consentsNeeded
+  const challenge = useRef(null); // two-step sign-in in progress
+  const [pending2FA, setPending2FA] = useState(false);
+
+  const clear = useCallback(async () => {
+    await saveTokens(null);
+    queryClient.clear();
+    setUser(null);
+    setAccount({});
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const { user: me, ...extra } = await api('GET', '/me');
+    setUser(me);
+    setAccount(extra);
+    return me;
+  }, []);
 
   useEffect(() => {
+    setSignedOutHandler(() => { queryClient.clear(); setUser(null); setAccount({}); });
     (async () => {
-      await seedIfNeeded();
-      setUserId(await db.getMeta('session'));
-      setReady(true);
+      try {
+        if (await loadTokens()) await refreshUser();
+      } catch {
+        await clear(); // expired or unreachable: start signed out
+      } finally {
+        setReady(true);
+      }
     })();
-  }, []);
+  }, [refreshUser, clear]);
 
-  // Derived from the live collection so profile edits show up everywhere immediately.
-  const user = useMemo(() => users.find((u) => u.id === userId) ?? null, [users, userId]);
+  const startSession = useCallback(async (res) => {
+    await saveTokens(res);
+    queryClient.clear();
+    return refreshUser();
+  }, [refreshUser]);
 
-  const startSession = useCallback(async (id) => {
-    await db.setMeta('session', id);
-    setUserId(id);
-  }, []);
-
-  const signUp = useCallback(async ({ name, email, password, role, ...profile }) => {
-    const normalized = email.trim().toLowerCase();
-    const existing = await db.where('users', (u) => u.email?.toLowerCase() === normalized);
-    if (existing.length) throw new Error('An account with this email already exists.');
-    const base = { name: name.trim(), email: normalized, password: hashPassword(password), role, emailVerified: false, consentedAt: null };
-    const proDefaults = role === 'pro'
-      ? {
-          rating: null, reviews: 0, verified: false, verificationStatus: 'not_submitted', price: 60, sessionLength: 45, about: '',
-          specialties: [], services: [], ageGroups: [], modalities: [], gender: null, location: '',
-          languages: ['English'], sessionTypes: ['online'], cancellationHours: 24,
-          availability: { 0: [], 1: ['10:00', '11:00', '14:00', '15:00'], 2: ['10:00', '11:00', '14:00', '15:00'], 3: ['10:00', '11:00', '14:00', '15:00'], 4: ['10:00', '11:00', '14:00', '15:00'], 5: [], 6: [] },
-        }
-      : {};
-    const created = await db.insert('users', { ...proDefaults, ...base, ...profile });
-    await startSession(created.id);
-    return created;
+  const signUp = useCallback(async ({ name, email, password, role, proType, title, license, phone }) => {
+    const res = await api('POST', '/auth/sign-up', { name, email, password, role, proType, title, license, phone }, { auth: false });
+    return startSession(res);
   }, [startSession]);
 
   // Resolves to the user, or to { needs2FA: true } when a code is required first.
   const signIn = useCallback(async (email, password) => {
-    const normalized = email.trim().toLowerCase();
-    const [found] = await db.where('users', (u) => u.email?.toLowerCase() === normalized);
-    if (!found || !found.password || found.password !== hashPassword(password)) {
-      throw new Error('Incorrect email or password.');
-    }
-    if (found.suspended) throw new Error('This account has been suspended. Contact support.');
-    if (found.twoFactor) {
-      setPending2FA(found.id);
+    const res = await api('POST', '/auth/sign-in', { email: email.trim(), password }, { auth: false });
+    if (res.needsTwoFactor) {
+      challenge.current = res.challengeId;
+      setPending2FA(true);
       return { needs2FA: true };
     }
-    await startSession(found.id);
-    return found;
+    return startSession(res);
   }, [startSession]);
 
   const verifyTwoFactor = useCallback(async (code) => {
-    if (!pending2FA) throw new Error('Your sign-in expired. Please sign in again.');
-    if (code.trim() !== DEMO_CODE) throw new Error('That code is incorrect.');
-    const id = pending2FA;
-    setPending2FA(null);
-    await startSession(id);
-    return db.get('users', id);
-  }, [pending2FA, startSession]);
+    if (!challenge.current) throw new Error('Your sign-in expired. Please sign in again.');
+    const res = await api('POST', '/auth/two-factor', { challengeId: challenge.current, code: code.trim() }, { auth: false });
+    challenge.current = null;
+    setPending2FA(false);
+    return startSession(res);
+  }, [startSession]);
+
+  // First sign-in for therapists and organizations added by Shift & Thrive.
+  const signInWithSetupCode = useCallback(async (email, code, password) => {
+    const res = await api('POST', '/auth/setup-code', { email: email.trim(), code: code.trim().toUpperCase(), password }, { auth: false });
+    return startSession(res);
+  }, [startSession]);
 
   const verifyEmail = useCallback(async (code) => {
-    if (code.trim() !== DEMO_CODE) throw new Error('That code is incorrect.');
-    return db.update('users', userId, { emailVerified: true });
-  }, [userId]);
+    await api('POST', '/auth/verify-email', { code: code.trim() });
+    return refreshUser();
+  }, [refreshUser]);
 
-  const recordConsent = useCallback(
-    (consents) => db.update('users', userId, { consents, consentedAt: new Date().toISOString() }),
-    [userId],
-  );
+  const resendEmailCode = useCallback(() => api('POST', '/auth/verify-email/resend'), []);
+
+  const recordConsent = useCallback(async (consents) => {
+    await api('POST', '/me/consents', { consents });
+    return refreshUser();
+  }, [refreshUser]);
 
   // Always "succeeds" so the UI never reveals whether an email is registered.
-  const requestPasswordReset = useCallback(async () => true, []);
+  const requestPasswordReset = useCallback((email) => api('POST', '/auth/forgot-password', { email: email.trim() }, { auth: false }), []);
+  const resetPassword = useCallback((email, code, password) => api('POST', '/auth/reset-password', { email: email.trim(), code: code.trim(), password }, { auth: false }), []);
 
-  const resetPassword = useCallback(async (email, code, newPassword) => {
-    if (code.trim() !== DEMO_CODE) throw new Error('That code is incorrect.');
-    const err = pwError(newPassword);
-    if (err) throw new Error(err);
-    const normalized = email.trim().toLowerCase();
-    const [found] = await db.where('users', (u) => u.email?.toLowerCase() === normalized);
-    if (found) await db.update('users', found.id, { password: hashPassword(newPassword) });
+  // Other devices are signed out; this one gets new tokens.
+  const changePassword = useCallback(async (current, password) => {
+    await saveTokens(await api('POST', '/auth/change-password', { current, password }));
   }, []);
 
-  const changePassword = useCallback(async (current, next) => {
-    if (user?.password !== hashPassword(current)) throw new Error('Your current password is incorrect.');
-    const err = pwError(next);
-    if (err) throw new Error(err);
-    await db.update('users', userId, { password: hashPassword(next) });
-  }, [user, userId]);
+  const setTwoFactor = useCallback(async (enabled, password) => {
+    await api('PUT', '/auth/two-factor', { enabled, password });
+    return refreshUser();
+  }, [refreshUser]);
 
   const signOut = useCallback(async () => {
-    await db.setMeta('session', null);
-    setUserId(null);
+    await api('POST', '/auth/sign-out').catch(() => {});
+    await clear();
+  }, [clear]);
+
+  const deleteAccount = useCallback(async (password) => {
+    await api('DELETE', '/me', { password });
+    await clear();
+  }, [clear]);
+
+  const updateProfile = useCallback(async (patch) => {
+    const { user: me } = await api('PATCH', '/me', patch);
+    setUser(me);
+    return me;
   }, []);
-
-  const deleteAccount = useCallback(async () => {
-    const id = userId;
-    for (const [name, belongs] of Object.entries(USER_DATA)) {
-      for (const row of await db.where(name, (r) => belongs(r, id))) await db.remove(name, row.id);
-    }
-    await signOut();
-    await db.remove('users', id);
-  }, [userId, signOut]);
-
-  const updateProfile = useCallback((patch) => db.update('users', userId, patch), [userId]);
 
   const value = useMemo(
     () => ({
-      ready: ready && (!userId || !!user || !usersLoading),
-      user, pending2FA: !!pending2FA,
-      signUp, signIn, verifyTwoFactor, verifyEmail, recordConsent, requestPasswordReset, resetPassword,
-      changePassword, signOut, deleteAccount, updateProfile,
+      ready, user, account, pending2FA, refreshUser,
+      signUp, signIn, verifyTwoFactor, signInWithSetupCode, verifyEmail, resendEmailCode, recordConsent, requestPasswordReset, resetPassword,
+      changePassword, setTwoFactor, signOut, deleteAccount, updateProfile,
     }),
-    [ready, userId, user, usersLoading, pending2FA, signUp, signIn, verifyTwoFactor, verifyEmail, recordConsent,
-      requestPasswordReset, resetPassword, changePassword, signOut, deleteAccount, updateProfile],
+    [ready, user, account, pending2FA, refreshUser, signUp, signIn, verifyTwoFactor, signInWithSetupCode, verifyEmail, resendEmailCode, recordConsent,
+      requestPasswordReset, resetPassword, changePassword, setTwoFactor, signOut, deleteAccount, updateProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -79,3 +79,4 @@ export async function refreshTokens(db: Db, refreshToken: string) {
 export const endSession = (db: Db, sessionId: string) => sessions(db).deleteOne({ _id: sessionId });
 // Password change / reset / suspension: sign out every device.
 export const endAllSessions = (db: Db, userId: string) => sessions(db).deleteMany({ userId });
+export const endOtherSessions = (db: Db, userId: string, keepId: string) => sessions(db).deleteMany({ userId, _id: { $ne: keepId } });

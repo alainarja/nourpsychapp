@@ -1,14 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { MessagesButton } from '../../../components/NotificationBell';
-import { Avatar, Badge, Button, Card, EmptyState, Header, Row, Screen, Segmented, styles } from '../../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, ErrorState, Header, Loading, Row, Screen, Segmented, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
-import { apptDateTime, cancelAppointment, isLateCancellation, sortByDateTime } from '../../../db/actions';
-import { useCollection } from '../../../db/db';
+import { api, useApi, useInvalidate } from '../../../api/hooks';
+import { isLateCancellation } from '../../../utils/sessions';
+import { PayBadge } from '../../../components/PayBadge';
 import { colors } from '../../../theme';
-import { confirm } from '../../../utils/alert';
+import { confirm, notify } from '../../../utils/alert';
 import { longDate, timeLabel } from '../../../utils/date';
 
 const STATUS = {
@@ -18,28 +19,29 @@ const STATUS = {
 };
 
 export default function Therapy() {
-  const { user } = useAuth();
+  const { refreshUser } = useAuth();
+  const invalidate = useInvalidate();
   const [tab, setTab] = useState('upcoming');
-  const { data: appointments } = useCollection('appointments');
-  const { data: users } = useCollection('users');
-  const { data: reviews } = useCollection('reviews');
-
-  const { upcoming, past } = useMemo(() => {
-    const now = new Date();
-    const mine = appointments.filter((a) => a.clientId === user.id);
-    const isUpcoming = (a) => a.status === 'booked' && apptDateTime(a) >= now;
-    return {
-      upcoming: sortByDateTime(mine.filter(isUpcoming)),
-      past: sortByDateTime(mine.filter((a) => !isUpcoming(a)), -1),
-    };
-  }, [appointments, user.id]);
-
+  const upcomingQ = useApi('/me/appointments?when=upcoming&limit=50');
+  const pastQ = useApi('/me/appointments?when=past&limit=50', { enabled: tab === 'past' });
+  const upcoming = upcomingQ.data?.items ?? [];
+  const past = pastQ.data?.items ?? [];
+  const q = tab === 'upcoming' ? upcomingQ : pastQ;
   const list = tab === 'upcoming' ? upcoming : past;
-  const proOf = (id) => users.find((u) => u.id === id);
-  const isReviewed = (a) => a.reviewed || reviews.some((r) => r.appointmentId === a.id);
+  const isReviewed = (a) => !!a.reviewed;
+
+  const doCancel = async (a) => {
+    try {
+      await api('POST', `/appointments/${encodeURIComponent(a.id)}/cancel`, {});
+    } catch (e) {
+      notify('Couldn’t cancel', e.message);
+    }
+    invalidate('/me/appointments');
+    refreshUser().catch(() => {});
+  };
 
   const cancel = (a) => {
-    const pro = proOf(a.proId);
+    const pro = a.with;
     const late = isLateCancellation(a, pro);
     const when = `${longDate(a.date)} at ${timeLabel(a.time)}`;
     const message = late
@@ -49,7 +51,7 @@ Late cancellation — this is within ${pro?.cancellationHours ?? 24}h of your se
       : `${when}
 
 Free cancellation — you won't be charged.`;
-    confirm(late ? 'Late cancellation' : 'Cancel session?', message, () => cancelAppointment(a.id, 'client'), 'Cancel session', true);
+    confirm(late ? 'Late cancellation' : 'Cancel session?', message, () => doCancel(a), 'Cancel session', true);
   };
 
   return (
@@ -73,7 +75,11 @@ Free cancellation — you won't be charged.`;
         style={{ marginBottom: 16 }}
       />
 
-      {list.length === 0 ? (
+      {q.isLoading ? (
+        <Loading />
+      ) : q.error ? (
+        <ErrorState error={q.error} onRetry={q.refetch} />
+      ) : list.length === 0 ? (
         <EmptyState
           icon="calendar-outline"
           title={tab === 'upcoming' ? 'No upcoming sessions' : 'No past sessions yet'}
@@ -84,7 +90,7 @@ Free cancellation — you won't be charged.`;
       ) : (
         <View style={{ gap: 12 }}>
           {list.map((a) => {
-            const pro = proOf(a.proId);
+            const pro = a.with;
             const status = STATUS[a.status] ?? STATUS.booked;
             return (
               <Card key={a.id}>
@@ -104,6 +110,7 @@ Free cancellation — you won't be charged.`;
                   <Ionicons name={a.mode === 'online' ? 'videocam-outline' : 'location-outline'} size={15} color={colors.muted} />
                   <Text style={styles.muted}>{a.mode === 'online' ? 'Online' : 'In-person'} · {a.type}</Text>
                 </Row>
+                {a.status !== 'cancelled' && <PayBadge pay={a.pay} covered={!!a.payment?.coveredBy} style={{ marginTop: 8 }} />}
                 {tab === 'upcoming' ? (
                   <>
                     {a.mode === 'online' && (

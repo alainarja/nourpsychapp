@@ -1,13 +1,19 @@
+import { QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { queryClient } from '../api/hooks';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { I18nProvider } from '../i18n';
 import { colors } from '../theme';
+import { clearLegacyData } from '../utils/prefs';
 
-const SIGNED_OUT = ['(auth)/welcome', '(auth)/pro-welcome', '(auth)/sign-in', '(auth)/sign-up', '(auth)/forgot-password', '(auth)/two-factor'];
-const SIGNED_IN = ['client', 'pro', 'org', 'admin', 'messages', 'settings', 'receipts', 'notifications', 'checkout', 'call/[apptId]', 'assessment/[type]'];
+// Remove the old on-device copy of the demo database (see utils/prefs).
+clearLegacyData();
+
+const SIGNED_OUT = ['(auth)/welcome', '(auth)/pro-welcome', '(auth)/sign-in', '(auth)/sign-up', '(auth)/forgot-password', '(auth)/two-factor', '(auth)/setup-code'];
+const SIGNED_IN = ['client', 'pro', 'org', 'messages', 'settings', 'receipts', 'notifications', 'checkout', 'call/[apptId]', 'assessment/[type]'];
 
 function RootStack() {
   const { ready, user } = useAuth();
@@ -44,10 +50,12 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <I18nProvider>
-        <AuthProvider>
-          <StatusBar style="dark" />
-          <RootStack />
-        </AuthProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <StatusBar style="dark" />
+            <RootStack />
+          </AuthProvider>
+        </QueryClientProvider>
       </I18nProvider>
     </SafeAreaProvider>
   );

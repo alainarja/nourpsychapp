@@ -1,21 +1,22 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { useProData } from '../../../components/pro/useProData';
-import { Avatar, Card, EmptyState, Header, Input, Row, Screen, Segmented, styles } from '../../../components/ui';
+import { useApi } from '../../../api/hooks';
+import { Avatar, Card, EmptyState, Header, Input, QueryView, Row, Screen, Segmented, styles } from '../../../components/ui';
 import { colors } from '../../../theme';
 import { shortDate } from '../../../utils/date';
 
 export default function Clients() {
-  const { clients } = useProData();
+  const q = useApi('/pro/clients');
+  const clients = useMemo(() => q.data?.items ?? [], [q.data]);
   const [tab, setTab] = useState('active');
   const [query, setQuery] = useState('');
 
-  const active = clients.filter((c) => c.active);
-  const past = clients.filter((c) => !c.active);
+  const active = useMemo(() => clients.filter((c) => c.active), [clients]);
+  const past = useMemo(() => clients.filter((c) => !c.active), [clients]);
   const list = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (tab === 'active' ? active : past).filter((c) => !q || c.user.name.toLowerCase().includes(q) || c.user.concern?.toLowerCase().includes(q));
+    const s = query.trim().toLowerCase();
+    return (tab === 'active' ? active : past).filter((c) => !s || c.name.toLowerCase().includes(s) || c.concern?.toLowerCase().includes(s));
   }, [tab, query, active, past]);
 
   return (
@@ -29,7 +30,7 @@ export default function Clients() {
       />
       <Input icon="search-outline" placeholder="Search clients..." value={query} onChangeText={setQuery} />
 
-      {list.length === 0 ? (
+      {q.isLoading || q.error ? <QueryView query={q} /> : list.length === 0 ? (
         <EmptyState
           icon="people-outline"
           title={query ? 'No matches' : tab === 'active' ? 'No active clients yet' : 'No past clients'}
@@ -40,13 +41,13 @@ export default function Clients() {
           {list.map((c, i) => (
             <Pressable key={c.id} onPress={() => router.push(`/pro/client/${c.id}`)}>
               <Row gap={12} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }}>
-                <Avatar name={c.user.name} size={46} />
+                <Avatar name={c.name} size={46} />
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.body, { fontWeight: '700', color: colors.primary }]}>{c.user.name}</Text>
-                  {!!c.user.concern && <Text style={styles.muted}>{[c.user.concern, c.user.approach].filter(Boolean).join(' - ')}</Text>}
+                  <Text style={[styles.body, { fontWeight: '700', color: colors.primary }]}>{c.name}</Text>
+                  {!!c.concern && <Text style={styles.muted}>{[c.concern, c.approach].filter(Boolean).join(' - ')}</Text>}
                   <Text style={[styles.muted, { fontSize: 12 }]}>
-                    {c.last ? `Last session: ${shortDate(c.last.date)}` : 'No sessions yet'}
-                    {c.next ? ` · Next: ${shortDate(c.next.date)}` : ''}
+                    {c.lastSession ? `Last session: ${shortDate(c.lastSession)}` : 'No sessions yet'}
+                    {c.nextSession ? ` · Next: ${shortDate(c.nextSession)}` : ''}
                   </Text>
                 </View>
               </Row>

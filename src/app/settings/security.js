@@ -1,27 +1,31 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Platform, Text, View } from 'react-native';
-import { CodeInput } from '../../components/CodeInput';
 import { SettingsSection, ToggleRow } from '../../components/settings';
 import { Badge, Button, Card, Divider, Header, Input, Row, Screen, styles } from '../../components/ui';
-import { DEMO_CODE, useAuth } from '../../context/AuthContext';
+import { api } from '../../api/hooks';
+import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
 import { colors } from '../../theme';
-import { comingSoon, confirm, notify } from '../../utils/alert';
+import { confirm, notify } from '../../utils/alert';
+import { passwordOk } from '../../utils/password';
 
 export default function Security() {
-  const { user, changePassword, updateProfile } = useAuth();
+  const { user, changePassword, setTwoFactor, updateProfile } = useAuth();
   const { t } = useI18n();
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwError, setPwError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [enrolling, setEnrolling] = useState(false);
-  const [code, setCode] = useState('');
-  const [codeError, setCodeError] = useState('');
+  const [twoFa, setTwoFa] = useState(null); // null | 'on' | 'off' — asking for the password
+  const [twoFaPw, setTwoFaPw] = useState('');
+  const [twoFaError, setTwoFaError] = useState('');
+  const [twoFaBusy, setTwoFaBusy] = useState(false);
+  const prefs = user.notificationPrefs ?? {};
 
   const updatePassword = async () => {
     setPwError('');
     if (pw.next !== pw.confirm) return setPwError(t('forgot.mismatch'));
+    if (!passwordOk(pw.next)) return setPwError(t('signUp.err.password'));
     setBusy(true);
     try {
       await changePassword(pw.current, pw.next);
@@ -35,21 +39,34 @@ export default function Security() {
   };
 
   const toggle2FA = (on) => {
-    if (on) {
-      setEnrolling(true);
-      setCode('');
-      setCodeError('');
-    } else {
-      confirm('Turn off two-step verification?', 'Your account will be protected by your password only.', () => updateProfile({ twoFactor: false }), 'Turn off', true);
+    setTwoFa(on ? 'on' : 'off');
+    setTwoFaPw('');
+    setTwoFaError('');
+  };
+
+  const confirm2FA = async () => {
+    setTwoFaBusy(true);
+    setTwoFaError('');
+    try {
+      await setTwoFactor(twoFa === 'on', twoFaPw);
+      if (twoFa === 'on') notify(t('security.2fa.enabled'));
+      setTwoFa(null);
+    } catch (e) {
+      setTwoFaError(e.message);
+    } finally {
+      setTwoFaBusy(false);
     }
   };
 
-  const confirmEnroll = async () => {
-    if (code !== DEMO_CODE) return setCodeError('That code is incorrect.');
-    await updateProfile({ twoFactor: true });
-    setEnrolling(false);
-    notify(t('security.2fa.enabled'));
-  };
+  const signOutOthers = () =>
+    confirm(t('security.signOutOthers'), 'Every other phone or browser signed in to your account will be signed out.', async () => {
+      try {
+        const r = await api('POST', '/auth/sign-out-others');
+        notify(r.signedOut ? `Signed out ${r.signedOut} other device${r.signedOut === 1 ? '' : 's'}.` : 'No other devices were signed in.');
+      } catch (e) {
+        notify('Couldn’t sign out other devices', e.message);
+      }
+    }, t('common.signOut'));
 
   const device = Platform.select({ ios: 'iPhone', android: 'Android phone', default: 'Web browser' });
 
@@ -69,28 +86,30 @@ export default function Security() {
 
       <SettingsSection title={t('security.2fa')}>
         <Card>
-          <ToggleRow title={t('security.2fa')} subtitle={t('security.2fa.sub')} value={user.twoFactor || enrolling} onChange={toggle2FA} />
-          {enrolling && (
+          <ToggleRow title={t('security.2fa')} subtitle={t('security.2fa.sub')} value={twoFa ? twoFa === 'on' : !!user.twoFactor} onChange={toggle2FA} />
+          {twoFa && (
             <View style={{ marginTop: 8 }}>
               <Divider />
-              <Text style={[styles.body, { marginBottom: 10 }]}>{t('security.2fa.enter')}</Text>
-              <CodeInput value={code} onChange={setCode} onSubmit={confirmEnroll} />
-              {!!codeError && <Text style={{ color: colors.danger, marginBottom: 10, textAlign: 'center' }}>{codeError}</Text>}
+              <Text style={[styles.body, { marginBottom: 10 }]}>
+                {twoFa === 'on' ? 'Enter your password to turn on two-step verification. We’ll email you a code each time you sign in.' : 'Enter your password to turn off two-step verification.'}
+              </Text>
+              <Input placeholder={t('security.current')} value={twoFaPw} onChangeText={setTwoFaPw} secure onSubmitEditing={confirm2FA} />
+              {!!twoFaError && <Text style={{ color: colors.danger, marginBottom: 10 }}>{twoFaError}</Text>}
               <Row>
-                <Button small variant="outline" title={t('common.cancel')} style={{ flex: 1 }} onPress={() => setEnrolling(false)} />
-                <Button small title={t('security.2fa.enable')} style={{ flex: 1 }} onPress={confirmEnroll} disabled={code.length < 6} />
+                <Button small variant="outline" title={t('common.cancel')} style={{ flex: 1 }} onPress={() => setTwoFa(null)} />
+                <Button small variant={twoFa === 'on' ? 'primary' : 'danger'} title={twoFa === 'on' ? t('security.2fa.enable') : 'Turn off'} style={{ flex: 1 }} onPress={confirm2FA} loading={twoFaBusy} disabled={!twoFaPw} />
               </Row>
             </View>
           )}
-          {!enrolling && (
+          {!twoFa && (
             <Badge label={user.twoFactor ? t('security.2fa.enabled') : t('security.2fa.disabled')} tone={user.twoFactor ? 'success' : 'muted'} />
           )}
           <Divider />
           <ToggleRow
             title={t('security.loginAlerts')}
             subtitle={t('security.loginAlerts.sub')}
-            value={user.loginAlerts ?? true}
-            onChange={(v) => updateProfile({ loginAlerts: v })}
+            value={prefs.loginAlerts ?? true}
+            onChange={(v) => updateProfile({ notificationPrefs: { ...prefs, loginAlerts: v } }).catch((e) => notify('Couldn’t save', e.message))}
           />
         </Card>
       </SettingsSection>
@@ -105,7 +124,7 @@ export default function Security() {
             </View>
             <Badge label={t('security.thisDevice')} tone="success" />
           </Row>
-          <Button small variant="outline" title={t('security.signOutOthers')} style={{ marginTop: 14 }} onPress={() => comingSoon('Managing signed-in devices')} />
+          <Button small variant="outline" title={t('security.signOutOthers')} style={{ marginTop: 14 }} onPress={signOutOthers} />
         </Card>
       </SettingsSection>
     </Screen>

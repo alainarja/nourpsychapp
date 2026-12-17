@@ -20,19 +20,21 @@ export function paging(url: URL, max = 50) {
 }
 
 // Newest-first page by createdAt. Returns { items, next } where next is the cursor for the following page.
-export async function pageOf(db: Db, collection: string, filter: Record<string, unknown>, url: URL, project?: (d: StoredDoc) => unknown) {
+type ApiDoc = Record<string, unknown> & { id: string };
+
+export async function pageOf<T = ApiDoc>(db: Db, collection: string, filter: Record<string, unknown>, url: URL, project?: (d: StoredDoc) => T) {
   const { limit, before } = paging(url);
   const q = before ? { ...filter, createdAt: { $lt: before } } : filter;
   const rows = await db.collection<StoredDoc>(collection).find(q as never).sort({ createdAt: -1, _id: -1 }).limit(limit + 1).toArray();
   const more = rows.length > limit;
   const items = rows.slice(0, limit);
-  return { items: items.map((d) => (project ? project(d) : toApi(d))), next: more ? String(items[items.length - 1].createdAt) : null };
+  return { items: items.map((d) => (project ? project(d) : (toApi(d) as T))), next: more ? String(items[items.length - 1].createdAt) : null };
 }
 
 // A therapist as clients see them: no email, approval details, payout or commission data.
 const PRO_PUBLIC = [
   'name', 'proType', 'title', 'about', 'specialties', 'services', 'ageGroups', 'modalities', 'gender', 'location', 'languages',
-  'sessionTypes', 'price', 'sessionLength', 'cancellationHours', 'rating', 'reviews', 'verified', 'timeZone',
+  'sessionTypes', 'price', 'sessionLength', 'cancellationHours', 'rating', 'reviews', 'verified', 'timeZone', 'availability', 'blockedDates',
 ] as const;
 export const publicPro = (p: StoredDoc) => ({ id: p._id, ...Object.fromEntries(PRO_PUBLIC.filter((k) => p[k] !== undefined).map((k) => [k, p[k]])) });
 
@@ -46,7 +48,7 @@ export async function requireBookablePro(db: Db, id: string) {
 }
 
 // A person as the other side of a conversation or session sees them.
-export const contact = (u: StoredDoc | null) => (u ? { id: u._id, name: u.name, role: u.role, ...(u.role === 'pro' ? { title: u.title } : {}) } : null);
+export const contact = (u: StoredDoc | null) => (u ? { id: u._id, name: u.name, role: u.role, ...(u.role === 'pro' ? { title: u.title, cancellationHours: u.cancellationHours ?? 24 } : {}) } : null);
 
 // Free slots for a therapist on a date (weekly availability minus blocked days, booked slots and the past).
 export async function freeSlots(db: Db, pro: StoredDoc, date: string, now = new Date()) {

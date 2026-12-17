@@ -1,16 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Avatar, Badge, Button, Card, EmptyState, Header, Row, Screen, styles } from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Header, Loading, Row, Screen, styles } from '../../components/ui';
 import { onboardingRoute, useAuth } from '../../context/AuthContext';
-import { apptDateTime } from '../../db/actions';
-import { useCollection } from '../../db/db';
+import { useApi } from '../../api/hooks';
 import { colors, radius } from '../../theme';
 import { comingSoon, confirm } from '../../utils/alert';
 import { longDate, timeLabel } from '../../utils/date';
-import { Redirect } from 'expo-router';
 
 // Telehealth mock — no camera or media. A video provider (Daily/Twilio/Agora) replaces this with the backend.
 const DARK = '#0F1E2E';
@@ -34,15 +32,14 @@ const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s %
 export default function Call() {
   const { apptId } = useLocalSearchParams();
   const { user } = useAuth();
-  const { data: appointments, loading } = useCollection('appointments');
-  const { data: users } = useCollection('users');
+  const q = useApi(`/appointments/${encodeURIComponent(apptId)}`);
   const [stage, setStage] = useState('lobby'); // lobby | call
   const [mic, setMic] = useState(true);
   const [cam, setCam] = useState(true);
   const [connected, setConnected] = useState(false);
   const [seconds, setSeconds] = useState(0);
 
-  const appt = appointments.find((a) => a.id === apptId);
+  const appt = q.data;
 
   useEffect(() => {
     if (stage !== 'call') return;
@@ -54,24 +51,23 @@ export default function Call() {
   const gate = onboardingRoute(user);
   if (gate) return <Redirect href={gate} />;
 
-  const isParticipant = appt && (appt.clientId === user.id || appt.proId === user.id);
-  if (!appt || !isParticipant) {
+  if (!appt) {
     return (
       <Screen>
         <Header title="Video session" back />
-        {!loading && <EmptyState icon="videocam-off-outline" title="Session not found" message="This call link isn't available to you." />}
+        {q.isLoading ? <Loading /> : <EmptyState icon="videocam-off-outline" title="Session not found" message="This call link isn't available to you." />}
       </Screen>
     );
   }
 
-  const otherId = appt.clientId === user.id ? appt.proId : appt.clientId;
-  const other = users.find((u) => u.id === otherId);
+  const other = appt.with;
+  const otherId = other?.id;
   const isClient = user.role === 'client';
 
   const leave = () =>
     confirm('Leave session?', 'You can rejoin while the session is still running.', () => {
-      const started = apptDateTime(appt) <= new Date();
-      if (isClient && (appt.status === 'completed' || started) && !appt.reviewed) router.replace(`/client/review/${appt.id}`);
+      // Reviews open once the therapist marks the session completed.
+      if (isClient && appt.status === 'completed' && !appt.reviewed) router.replace(`/client/review/${appt.id}`);
       else router.back();
     }, 'Leave', true);
 

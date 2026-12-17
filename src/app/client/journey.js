@@ -4,8 +4,8 @@ import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Button, Card, Header, Input, Row, Screen, SectionTitle, StatCard, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
-import { MOODS } from '../../db/actions';
-import { db, useCollection } from '../../db/db';
+import { MOODS } from '../../utils/sessions';
+import { api, useApi, useInvalidate } from '../../api/hooks';
 import { colors } from '../../theme';
 import { confirm } from '../../utils/alert';
 import { addDays, dateKey, shortDate, WEEKDAYS } from '../../utils/date';
@@ -13,21 +13,23 @@ import { addDays, dateKey, shortDate, WEEKDAYS } from '../../utils/date';
 const moodOf = (v) => MOODS.find((m) => m.value === v);
 
 export default function Journey() {
-  const { user } = useAuth();
-  const { data: moods } = useCollection('moods');
-  const { data: goals } = useCollection('goals');
-  const { data: appointments } = useCollection('appointments');
-  const { data: medications } = useCollection('medications');
-  const activeMeds = useMemo(() => medications.filter((m) => m.clientId === user.id && m.status === 'active').length, [medications, user.id]);
+  useAuth();
+  const invalidate = useInvalidate();
+  const moodsQ = useApi('/me/moods?limit=50');
+  const goalsQ = useApi('/me/goals?limit=50');
+  const journeyQ = useApi('/me/journey');
+  const medsQ = useApi('/me/medications');
+  const activeMeds = (medsQ.data?.items ?? []).filter((m) => m.status === 'active').length;
   const [newGoal, setNewGoal] = useState('');
   const [note, setNote] = useState(null); // null = not editing
 
-  const myMoods = useMemo(
-    () => moods.filter((m) => m.userId === user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [moods, user.id],
-  );
-  const myGoals = useMemo(() => goals.filter((g) => g.userId === user.id).sort((a, b) => Number(a.done) - Number(b.done)), [goals, user.id]);
-  const completed = appointments.filter((a) => a.clientId === user.id && a.status === 'completed').length;
+  const myMoods = useMemo(() => moodsQ.data?.items ?? [], [moodsQ.data]);
+  const myGoals = useMemo(() => [...(goalsQ.data?.items ?? [])].sort((a, b) => Number(a.done) - Number(b.done)), [goalsQ.data]);
+  const completed = journeyQ.data?.sessionsCompleted ?? 0;
+  const goalAction = async (method, path, body) => {
+    await api(method, path, body).catch(() => {});
+    invalidate('/me/goals', '/me/journey');
+  };
 
   // Latest mood per day for the last 7 days.
   const week = useMemo(() => {
@@ -46,13 +48,14 @@ export default function Journey() {
 
   const addGoal = async () => {
     if (!newGoal.trim()) return;
-    await db.insert('goals', { userId: user.id, title: newGoal.trim(), done: false });
+    await goalAction('POST', '/me/goals', { title: newGoal.trim() });
     setNewGoal('');
   };
 
   const saveNote = async () => {
-    if (todayMood) await db.update('moods', todayMood.id, { note: note.trim() });
-    else await db.insert('moods', { userId: user.id, mood: 'calm', note: note.trim() });
+    if (todayMood) await api('PATCH', `/me/moods/${todayMood.id}`, { note: note.trim() });
+    else await api('POST', '/me/moods', { mood: 'calm', note: note.trim() });
+    invalidate('/me/moods', '/me/journey');
     setNote(null);
   };
 
@@ -123,11 +126,11 @@ export default function Journey() {
         {myGoals.length === 0 && <Text style={styles.muted}>No goals yet. Add one below or ask Mirror AI to help you set one.</Text>}
         {myGoals.map((g) => (
           <Row key={g.id} style={{ paddingVertical: 8 }}>
-            <Pressable onPress={() => db.update('goals', g.id, { done: !g.done })} hitSlop={8}>
+            <Pressable onPress={() => goalAction('PATCH', `/me/goals/${g.id}`, { done: !g.done })} hitSlop={8}>
               <Ionicons name={g.done ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={g.done ? colors.success : colors.faint} />
             </Pressable>
             <Text style={[styles.body, { flex: 1 }, g.done && { textDecorationLine: 'line-through', color: colors.muted }]}>{g.title}</Text>
-            <Pressable onPress={() => confirm('Delete goal?', g.title, () => db.remove('goals', g.id), 'Delete', true)} hitSlop={8}>
+            <Pressable onPress={() => confirm('Delete goal?', g.title, () => goalAction('DELETE', `/me/goals/${g.id}`), 'Delete', true)} hitSlop={8}>
               <Ionicons name="close" size={18} color={colors.faint} />
             </Pressable>
           </Row>

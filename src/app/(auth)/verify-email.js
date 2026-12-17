@@ -11,7 +11,7 @@ import { colors } from '../../theme';
 const RESEND_SECONDS = 30;
 
 export default function VerifyEmail() {
-  const { user, verifyEmail, signOut } = useAuth();
+  const { user, verifyEmail, resendEmailCode, signOut } = useAuth();
   const { t } = useI18n();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -42,9 +42,15 @@ export default function VerifyEmail() {
     }
   };
 
-  const resend = () => {
+  const resend = async () => {
     setWait(RESEND_SECONDS);
-    setInfo(t('verify.resent'));
+    setError('');
+    try {
+      await resendEmailCode();
+      setInfo(t('verify.resent'));
+    } catch (e) {
+      setError(e.message);
+    }
   };
 
   const changeEmail = async () => {

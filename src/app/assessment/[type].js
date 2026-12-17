@@ -4,14 +4,17 @@ import { Pressable, Text, View } from 'react-native';
 import { Badge, Button, Card, EmptyState, Header, Screen, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { ASSESSMENTS, bandFor } from '../../data/assessments';
-import { db } from '../../db/db';
+import { api, useInvalidate } from '../../api/hooks';
+import { notify } from '../../utils/alert';
 import { colors, radius } from '../../theme';
 
 // In-session scoring by a professional (?clientId=...). Clients don't self-assess.
 export default function Assessment() {
   const { type, clientId } = useLocalSearchParams();
-  const { user } = useAuth();
+  useAuth();
+  const invalidate = useInvalidate();
   const a = ASSESSMENTS[type];
+  const [busy, setBusy] = useState(false);
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
 
@@ -20,16 +23,18 @@ export default function Assessment() {
   const done = Object.keys(answers).length === a.questions.length;
 
   const submit = async () => {
-    const score = Object.values(answers).reduce((s, v) => s + v, 0);
-    const band = bandFor(a, score);
-    const risk = a.riskItem != null && answers[a.riskItem] > 0;
-    await db.insert('assessments', {
-      type: a.id, score, band: band.label, risk,
-      answers: a.questions.map((_, i) => answers[i]),
-      userId: clientId,
-      administeredBy: user.id,
-    });
-    setResult({ score, band, risk });
+    setBusy(true);
+    try {
+      // The server scores it, so the result matches the client record.
+      const saved = await api('POST', `/pro/clients/${encodeURIComponent(clientId)}/assessments`, { type: a.id, answers: a.questions.map((_, i) => answers[i]) });
+      const risk = saved.risk ?? (a.riskItem != null && answers[a.riskItem] > 0);
+      invalidate(`/pro/clients/${clientId}`);
+      setResult({ score: saved.score, band: bandFor(a, saved.score), risk });
+    } catch (e) {
+      notify('Couldn’t save the result', e.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (result) {
@@ -59,7 +64,7 @@ export default function Assessment() {
   }
 
   return (
-    <Screen footer={<View style={{ padding: 16, paddingBottom: 24 }}><Button title="See result" disabled={!done} onPress={submit} /></View>}>
+    <Screen footer={<View style={{ padding: 16, paddingBottom: 24 }}><Button title="See result" disabled={!done} loading={busy} onPress={submit} /></View>}>
       <Header title={a.title} subtitle={a.prompt} back />
       {a.questions.map((q, i) => (
         <Card key={i} style={{ marginBottom: 12 }}>

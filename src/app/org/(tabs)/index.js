@@ -1,43 +1,30 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useMemo } from 'react';
 import { Text, View } from 'react-native';
+import { useApi } from '../../../api/hooks';
 import { BarRow } from '../../../components/admin/shared';
 import { NotificationBell } from '../../../components/NotificationBell';
 import { planById } from '../../../components/org/plans';
-import { Badge, Card, MenuRow, Row, Screen, SectionTitle, StatCard, styles } from '../../../components/ui';
+import { Badge, Card, MenuRow, QueryView, Row, Screen, SectionTitle, StatCard, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
-import { useCollection } from '../../../db/db';
 import { colors, fonts, radius } from '../../../theme';
 
-// Smallest group we report engagement for, so individuals can't be singled out.
+// Smallest group the server reports engagement for, so individuals can't be singled out.
 const MIN_GROUP = 5;
 
+// Totals only — the server never returns who booked what.
 export default function OrgDashboard() {
   const { user: org } = useAuth();
-  const { data: orgMembers } = useCollection('orgMembers');
-
-  const s = useMemo(() => {
-    const members = orgMembers.filter((m) => m.orgId === org?.id);
-    const active = members.filter((m) => m.status === 'active');
-    const departments = {};
-    active.forEach((m) => { departments[m.department || 'Other'] = (departments[m.department || 'Other'] ?? 0) + 1; });
-    return {
-      active: active.length,
-      invited: members.filter((m) => m.status === 'invited').length,
-      // Demo data stores one running total per member; the backend should return this pre-aggregated.
-      sessionsUsed: members.reduce((sum, m) => sum + (m.sessionsUsed ?? 0), 0),
-      membersUsingCare: active.filter((m) => (m.sessionsUsed ?? 0) > 0).length,
-      departments: Object.entries(departments).sort((a, b) => b[1] - a[1]),
-    };
-  }, [orgMembers, org]);
+  const q = useApi(org ? '/org/dashboard' : null);
+  const d = q.data;
 
   if (!org) return null;
-  const plan = planById(org.plan);
-  const seats = org.seats ?? 0;
-  const seatPct = seats ? Math.round((s.active / seats) * 100) : 0;
-  const allowance = s.active * (org.sessionsPerMember ?? plan.sessionsPerMember);
-  const maxDept = Math.max(1, ...s.departments.map(([, n]) => n));
+  const plan = planById(d?.plan ?? org.plan);
+  const seats = d?.seats ?? org.seats ?? 0;
+  const inUse = d ? d.members.active + d.members.invited : 0;
+  const seatPct = seats ? Math.round((inUse / seats) * 100) : 0;
+  const departments = [...(d?.departments ?? [])].sort((a, b) => b.members - a.members);
+  const maxDept = Math.max(1, ...departments.map((x) => x.members));
 
   return (
     <Screen>
@@ -59,41 +46,47 @@ export default function OrgDashboard() {
         </Row>
       </Card>
 
-      <Row gap={10}>
-        <StatCard value={`${s.active}/${seats}`} label="Seats used" />
-        <StatCard value={s.invited} label="Pending invites" />
-        <StatCard value={s.sessionsUsed} label="Sessions used" />
-      </Row>
+      <QueryView query={q}>
+        {d && (
+          <>
+            <Row gap={10}>
+              <StatCard value={`${inUse}/${seats}`} label="Seats used" />
+              <StatCard value={d.members.invited} label="Pending invites" />
+              <StatCard value={d.sessions.used} label="Sessions used" />
+            </Row>
 
-      <SectionTitle>Utilization</SectionTitle>
-      <Card>
-        <Row style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-          <Text style={styles.body}>Seats</Text>
-          <Text style={[styles.muted, { fontWeight: '600' }]}>{seatPct}%</Text>
-        </Row>
-        <View style={{ height: 10, borderRadius: radius.pill, backgroundColor: colors.tanSoft, overflow: 'hidden', marginBottom: 14 }}>
-          <View style={{ width: `${Math.min(100, seatPct)}%`, height: '100%', backgroundColor: colors.primary }} />
-        </View>
-        <BarRow label="Sessions used of annual allowance" value={s.sessionsUsed} max={Math.max(1, allowance)} suffix={` / ${allowance}`} color={colors.tan} />
-        {s.active >= MIN_GROUP ? (
-          <BarRow label="Members who have used care" value={s.membersUsingCare} max={s.active} suffix={` / ${s.active}`} color={colors.success} />
-        ) : (
-          <Text style={styles.muted}>Member engagement appears once {MIN_GROUP} or more members are active, to protect anonymity.</Text>
+            <SectionTitle>Utilization</SectionTitle>
+            <Card>
+              <Row style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                <Text style={styles.body}>Seats</Text>
+                <Text style={[styles.muted, { fontWeight: '600' }]}>{seatPct}%</Text>
+              </Row>
+              <View style={{ height: 10, borderRadius: radius.pill, backgroundColor: colors.tanSoft, overflow: 'hidden', marginBottom: 14 }}>
+                <View style={{ width: `${Math.min(100, seatPct)}%`, height: '100%', backgroundColor: colors.primary }} />
+              </View>
+              <BarRow label="Sessions used of annual allowance" value={d.sessions.used} max={Math.max(1, d.sessions.allowance)} suffix={` / ${d.sessions.allowance}`} color={colors.tan} />
+              {d.engagedMembers != null ? (
+                <BarRow label="Members who have used care" value={d.engagedMembers} max={Math.max(1, d.members.active)} suffix={` / ${d.members.active}`} color={colors.success} />
+              ) : (
+                <Text style={styles.muted}>Member engagement appears once {MIN_GROUP} or more members are active, to protect anonymity.</Text>
+              )}
+            </Card>
+
+            <SectionTitle>Members by department</SectionTitle>
+            <Card>
+              {departments.length === 0 ? <Text style={styles.muted}>No active members yet.</Text> : departments.map((x) => (
+                <BarRow key={x.name} label={x.name} value={x.members} max={maxDept} />
+              ))}
+              <Text style={styles.muted}>Headcount only — usage is never broken down by department or person.</Text>
+            </Card>
+          </>
         )}
-      </Card>
-
-      <SectionTitle>Members by department</SectionTitle>
-      <Card>
-        {s.departments.length === 0 ? <Text style={styles.muted}>No active members yet.</Text> : s.departments.map(([dept, n]) => (
-          <BarRow key={dept} label={dept} value={n} max={maxDept} />
-        ))}
-        <Text style={styles.muted}>Headcount only — usage is never broken down by department or person.</Text>
-      </Card>
+      </QueryView>
 
       <Card style={{ marginTop: 16, paddingVertical: 4 }}>
         <MenuRow icon="person-add-outline" title="Invite members" subtitle="Give your team access to care" onPress={() => router.push('/org/members')} />
-        <MenuRow icon="medkit-outline" title="Provider network" subtitle={`${(org.proIds ?? []).length} affiliated professionals`} onPress={() => router.push('/org/providers')} />
-        <MenuRow icon="card-outline" title="Plan & billing" subtitle={`${plan.name} · ${seats} seats`} onPress={() => router.push('/org/plan')} />
+        <MenuRow icon="medkit-outline" title="Provider network" subtitle={`${d?.providers ?? (org.proIds ?? []).length} affiliated professionals`} onPress={() => router.push('/org/providers')} />
+        <MenuRow icon="document-text-outline" title="Your plan" subtitle={`${plan.name} · ${seats} seats`} onPress={() => router.push('/org/plan')} />
       </Card>
     </Screen>
   );

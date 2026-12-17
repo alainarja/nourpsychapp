@@ -3,7 +3,7 @@ import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Badge, Button, Card, Header, Row, Screen, styles } from '../../components/ui';
-import { HOME_BY_ROLE, useAuth } from '../../context/AuthContext';
+import { homeFor, useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
 import { consentItemsFor } from '../../data/consents';
 import { colors } from '../../theme';
@@ -41,7 +41,7 @@ export default function Consent() {
 
   if (!user) return <Redirect href="/welcome" />;
   if (!user.emailVerified) return <Redirect href="/verify-email" />;
-  if (user.consentedAt) return <Redirect href={HOME_BY_ROLE[user.role]} />;
+  if (user.consentedAt) return <Redirect href={homeFor(user)} />;
 
   const items = consentItemsFor(user.role);
   const allRequired = items.filter((i) => i.required).every((i) => checked[i.key]);
@@ -49,8 +49,14 @@ export default function Consent() {
   const accept = async () => {
     if (!allRequired) return setError(t('consent.needRequired'));
     setBusy(true);
-    await recordConsent(Object.fromEntries(items.map((i) => [i.key, !!checked[i.key]])));
-    router.replace(HOME_BY_ROLE[user.role]);
+    setError('');
+    try {
+      const updated = await recordConsent(Object.fromEntries(items.map((i) => [i.key, !!checked[i.key]])));
+      router.replace(homeFor(updated));
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
   };
 
   return (

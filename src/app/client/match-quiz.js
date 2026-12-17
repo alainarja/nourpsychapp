@@ -5,7 +5,7 @@ import { Text, View } from 'react-native';
 import { Avatar, Badge, Button, Card, ChipGroup, Header, Input, Rating, Row, Screen, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { ANY, QUIZ, QUIZ_DEFAULTS, findMatches } from '../../data/matching';
-import { useCollection } from '../../db/db';
+import { useApi } from '../../api/hooks';
 import { colors, radius } from '../../theme';
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -21,7 +21,7 @@ function nextConcerns(prev, next, max) {
 
 export default function MatchQuiz() {
   const { user, updateProfile } = useAuth();
-  const { data: users } = useCollection('users');
+  const prosQ = useApi('/pros?limit=50');
   // Answers saved by the old 5-question quiz don't fit these questions, so they're ignored.
   const [answers, setAnswers] = useState(() => {
     const saved = user.matchPrefs?.version === 2 ? user.matchPrefs : {};
@@ -33,8 +33,8 @@ export default function MatchQuiz() {
 
   const { exact, results } = useMemo(() => {
     if (!done) return { exact: true, results: [] };
-    return findMatches(users.filter((u) => u.role === 'pro' && !u.suspended), answers);
-  }, [done, users, answers]);
+    return findMatches(prosQ.data?.items ?? [], answers);
+  }, [done, prosQ.data, answers]);
 
   const current = QUIZ[step];
   const value = answers[current?.key];

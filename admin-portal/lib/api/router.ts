@@ -33,7 +33,31 @@ function match(parts: string[], path: string[]) {
 // Lists the routes (method + path + who), for docs and tests.
 export const routeTable = () => routes.map((r) => ({ method: r.method, path: `/${r.parts.join('/')}`, access: r.public ? 'public' : (r.roles?.join('|') ?? 'any') }));
 
+// Expo web calls the API from another origin (e.g. localhost:8081). Auth is a bearer token, never a
+// cookie, so allowing an origin doesn't expose a session. Production: API_CORS_ORIGINS=a.com,b.com
+export function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('origin');
+  if (!origin) return {};
+  const allowed = process.env.API_CORS_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean);
+  const ok = allowed?.length ? allowed.includes(origin) : process.env.NODE_ENV !== 'production';
+  return ok ? {
+    'access-control-allow-origin': origin, vary: 'Origin',
+    'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'access-control-max-age': '600',
+  } : {};
+}
+
+export function withCors(req: Request, res: Response) {
+  for (const [k, v] of Object.entries(corsHeaders(req))) res.headers.set(k, v);
+  return res;
+}
+
 export async function dispatch(req: Request) {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(req) });
+  return withCors(req, await route(req));
+}
+
+async function route(req: Request) {
   const path = split(new URL(req.url).pathname.replace(/^\/api\/v1/, ''));
   let methodMismatch = false;
   for (const r of routes) {

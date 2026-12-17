@@ -3,16 +3,21 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Calendar } from '../../../components/Calendar';
-import { useProData } from '../../../components/pro/useProData';
-import { Badge, Button, Card, EmptyState, Header, Row, Screen, SectionTitle, styles } from '../../../components/ui';
+import { useApi } from '../../../api/hooks';
+import { Badge, Button, Card, EmptyState, Header, Loading, Row, Screen, SectionTitle, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
 import { colors } from '../../../theme';
-import { longDate, timeLabel, todayKey } from '../../../utils/date';
+import { addDays, dateKey, longDate, parseKey, timeLabel, todayKey } from '../../../utils/date';
+import { notify } from '../../../utils/alert';
 
 export default function ProCalendar() {
-  const { updateProfile } = useAuth();
-  const { user, usersById, liveAppts } = useProData();
+  const { user, updateProfile } = useAuth();
   const [selected, setSelected] = useState(todayKey());
+  // Sessions from 31 days before to 31 days after the selected day.
+  const center = parseKey(selected);
+  const range = `from=${dateKey(addDays(center, -31))}&to=${dateKey(addDays(center, 31))}`;
+  const q = useApi(`/pro/calendar?${range}`, { placeholderData: (prev) => prev });
+  const liveAppts = useMemo(() => (q.data?.items ?? []).filter((a) => a.status !== 'cancelled'), [q.data]);
 
   const marked = useMemo(() => new Set(liveAppts.map((a) => a.date)), [liveAppts]);
   const dayAppts = liveAppts.filter((a) => a.date === selected);
@@ -20,7 +25,8 @@ export default function ProCalendar() {
   const isBlocked = blocked.includes(selected);
 
   const toggleBlock = () =>
-    updateProfile({ blockedDates: isBlocked ? blocked.filter((d) => d !== selected) : [...blocked, selected] });
+    updateProfile({ blockedDates: isBlocked ? blocked.filter((d) => d !== selected) : [...blocked, selected] })
+      .catch((e) => notify('Couldn’t update', e.message));
 
   return (
     <Screen>
@@ -41,16 +47,16 @@ export default function ProCalendar() {
       {isBlocked && (
         <View style={{ marginBottom: 10 }}><Badge label="Blocked — clients can't book this day" tone="danger" /></View>
       )}
-      {dayAppts.length === 0 ? (
+      {q.isLoading ? <Loading /> : dayAppts.length === 0 ? (
         <EmptyState icon="calendar-clear-outline" title="No sessions" message="Nothing scheduled for this day." />
       ) : (
         <Card style={{ paddingVertical: 4 }}>
           {dayAppts.map((a, i) => (
-            <Pressable key={a.id} onPress={() => router.push(`/pro/client/${a.clientId}`)}>
+            <Pressable key={a.id} onPress={() => router.push(`/pro/client/${a.client.id}`)}>
               <Row gap={12} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }}>
                 <Text style={{ width: 74, fontWeight: '700', color: colors.primary }}>{timeLabel(a.time)}</Text>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.body, { fontWeight: '600' }]}>{usersById[a.clientId]?.name ?? 'Client'}</Text>
+                  <Text style={[styles.body, { fontWeight: '600' }]}>{a.client.name}</Text>
                   <Text style={styles.muted}>{a.type}</Text>
                 </View>
                 {a.mode === 'online' && a.status === 'booked' ? (

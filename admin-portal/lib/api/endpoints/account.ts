@@ -10,7 +10,7 @@ import * as auth from '../auth';
 import { ApiError, actorOf, parse, publicUser, type ApiUser } from '../http';
 import { api } from '../router';
 import { pageOf } from '../shape';
-import { endSession, refreshTokens } from '../tokens';
+import { endOtherSessions, endSession, refreshTokens } from '../tokens';
 
 const email = z.email('Enter a valid email').max(200);
 const password = z.string().min(1, 'Required').max(200);
@@ -24,6 +24,7 @@ api.public('POST', '/auth/sign-up', async ({ req, db }) => {
   const body = await parse(req, z.strictObject({
     name: z.string().trim().min(1, 'Required').max(120), email, password, role: z.enum(['client', 'pro']),
     proType: z.enum(['psychologist', 'psychiatrist']).optional(), phone: z.string().max(40).optional(),
+    title: z.string().trim().max(120).optional(), license: z.string().trim().max(80).optional(),
   }));
   const r = await auth.signUp(db, body, ua(req));
   return Response.json({ ...session(r), pendingApproval: body.role === 'pro' }, { status: 201 });
@@ -69,6 +70,12 @@ api.public('POST', '/auth/reset-password', async ({ req, db }) => {
 api.user('POST', '/auth/sign-out', async ({ db, sessionId }) => {
   await endSession(db, sessionId);
   return { ok: true };
+});
+
+// Signs out every other device; this one stays signed in.
+api.user('POST', '/auth/sign-out-others', async ({ db, user, sessionId }) => {
+  const r = await endOtherSessions(db, user._id, sessionId);
+  return { signedOut: r.deletedCount };
 });
 
 api.user('POST', '/auth/verify-email', async ({ req, db, user }) => {
@@ -140,6 +147,37 @@ api.user('PATCH', '/me', async ({ req, db, user }) => {
   }
   const updated = await repository(db, 'users').update(user._id, patch).catch(asServiceError);
   return { user: publicUser({ ...(updated as Record<string, unknown>), _id: user._id, password: user.password }) };
+});
+
+// Everything stored about me, as JSON (privacy settings → "Download my data").
+const EXPORT: Record<string, (id: string) => Record<string, unknown>> = {
+  appointments: (id) => ({ $or: [{ clientId: id }, { proId: id }] }),
+  notes: (id) => ({ proId: id }),
+  assessments: (id) => ({ $or: [{ userId: id }, { administeredBy: id }] }),
+  moods: (id) => ({ userId: id }),
+  goals: (id) => ({ userId: id }),
+  chats: (id) => ({ userId: id }),
+  messages: (id) => ({ $or: [{ fromId: id }, { toId: id }] }),
+  notifications: (id) => ({ userId: id }),
+  favorites: (id) => ({ userId: id }),
+  orders: (id) => ({ $or: [{ buyerId: id }, { sellerId: id }] }),
+  products: (id) => ({ sellerId: id }),
+  reviews: (id) => ({ $or: [{ clientId: id }, { proId: id }] }),
+  medications: (id) => ({ $or: [{ clientId: id }, { proId: id }] }),
+  prescriptions: (id) => ({ $or: [{ clientId: id }, { proId: id }] }),
+  medLogs: (id) => ({ userId: id }),
+  medReminders: (id) => ({ userId: id }),
+  payouts: (id) => ({ proId: id }),
+  orgMembers: (id) => ({ $or: [{ orgId: id }, { userId: id }] }),
+};
+
+api.user('GET', '/me/export', async ({ db, user }) => {
+  const data: Record<string, unknown> = { exportedAt: new Date().toISOString(), profile: publicUser(user) };
+  for (const [name, filter] of Object.entries(EXPORT)) {
+    const rows = await db.collection<StoredDoc>(name).find(filter(user._id) as never).limit(5000).toArray();
+    if (rows.length) data[name] = rows.map(({ _id, ...r }) => ({ id: _id, ...r }));
+  }
+  return data;
 });
 
 api.user('POST', '/me/consents', async ({ req, db, user }) => {

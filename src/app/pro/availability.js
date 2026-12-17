@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import { Button, Card, ChipGroup, Header, Input, Screen, SectionTitle, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
-import { DEFAULT_SESSION_LENGTH, SESSION_LENGTHS } from '../../db/actions';
+import { DEFAULT_SESSION_LENGTH, SESSION_LENGTHS } from '../../utils/sessions';
 import { notify } from '../../utils/alert';
 import { DEFAULT_SLOTS, timeLabel, WEEKDAYS } from '../../utils/date';
 
@@ -35,9 +35,13 @@ export default function Availability() {
     const n = Number(price);
     if (!Number.isFinite(n) || n < 0) return notify('Invalid price', 'Please enter a valid session price.');
     const sorted = Object.fromEntries(Object.entries(availability).map(([d, slots]) => [d, [...slots].sort()]));
-    await updateProfile({ availability: sorted, sessionLength, price: n, cancellationHours, timeZone });
-    notify('Availability saved');
-    router.back();
+    try {
+      await updateProfile({ availability: sorted, sessionLength, price: n, cancellationHours, timeZone });
+      notify('Availability saved');
+      router.back();
+    } catch (e) {
+      notify('Couldn’t save', e.message);
+    }
   };
 
   return (
@@ -46,7 +50,7 @@ export default function Availability() {
       <Card style={{ marginBottom: 12 }}>
         <Text style={styles.label}>Time zone · {timeZone}</Text>
         <Text style={styles.muted}>
-          Times below are in your device's time zone. Once the backend is connected, clients in other time zones will see slots converted to their local time.
+          Times below are in your device’s time zone. Once the backend is connected, clients in other time zones will see slots converted to their local time.
         </Text>
       </Card>
       {WEEKDAYS.map((day, i) => (

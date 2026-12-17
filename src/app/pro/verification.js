@@ -2,10 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Badge, Button, Card, Header, Row, Screen, SectionTitle, styles } from '../../components/ui';
+import { Badge, Button, Card, Header, Input, Row, Screen, SectionTitle, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { colors } from '../../theme';
-import { notifyAdmins } from '../../utils/admins';
+import { api } from '../../api/hooks';
 import { notify } from '../../utils/alert';
 
 const BASE_DOCS = [
@@ -31,8 +31,9 @@ const STATUS_BADGE = {
 };
 
 export default function Verification() {
-  const { user, updateProfile } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [docs, setDocs] = useState(user?.verificationDocs ?? []);
+  const [license, setLicense] = useState(user?.license ?? '');
   const [busy, setBusy] = useState(false);
   if (!user) return null;
 
@@ -49,11 +50,15 @@ export default function Verification() {
   const removeDoc = (type) => setDocs((d) => d.filter((x) => x.type !== type));
 
   const submit = async () => {
+    if (!license.trim()) return notify('License number needed', 'Enter your license number before submitting.');
     setBusy(true);
     try {
-      await updateProfile({ verificationStatus: 'pending', verificationDocs: docs, verificationNote: null, verificationSubmittedAt: new Date().toISOString() });
-      await notifyAdmins({ title: 'Verification request', body: `${user.name} submitted ${docs.length} documents for review.`, type: 'verification', link: `/admin/verification/${user.id}` });
+      // The Shift & Thrive team is notified in the admin portal.
+      await api('POST', '/pro/verification', { license: license.trim(), documents: docs.map(({ type, name }) => ({ type, name })) });
+      await refreshUser();
       notify('Submitted for review', 'We usually review documents within 2 business days. You will get a notification when it is done.');
+    } catch (e) {
+      notify('Couldn’t submit', e.message);
     } finally {
       setBusy(false);
     }
@@ -82,12 +87,18 @@ export default function Verification() {
             </Row>
           );
         })}
-        <Text style={[styles.muted, { marginTop: 8 }]}>License number: {user.license || 'Not provided'}</Text>
+        {locked ? (
+          <Text style={[styles.muted, { marginTop: 8 }]}>License number: {user.license || 'Not provided'}</Text>
+        ) : (
+          <View style={{ marginTop: 12 }}>
+            <Input label="License number" placeholder="e.g. LB-PSY-12345" value={license} onChangeText={setLicense} autoCapitalize="characters" />
+          </View>
+        )}
       </Card>
 
       {status === 'rejected' && (
         <Card style={{ backgroundColor: colors.dangerSoft, borderColor: colors.dangerSoft, marginBottom: 14 }}>
-          <Text style={[styles.h3, { color: colors.danger }]}>Why it wasn't approved</Text>
+          <Text style={[styles.h3, { color: colors.danger }]}>Why it wasn’t approved</Text>
           <Text style={[styles.body, { marginTop: 6 }]}>{user.verificationNote || 'No reason was given.'}</Text>
           <Text style={[styles.muted, { marginTop: 6 }]}>Update the documents below and resubmit.</Text>
         </Card>
@@ -97,7 +108,7 @@ export default function Verification() {
         <Card style={{ backgroundColor: colors.successSoft, borderColor: colors.successSoft, marginBottom: 14 }}>
           <Row>
             <Ionicons name="shield-checkmark" size={20} color={colors.success} />
-            <Text style={[styles.body, { flex: 1 }]}>You're verified. Your profile shows a verified badge to clients.</Text>
+            <Text style={[styles.body, { flex: 1 }]}>You’re verified. Your profile shows a verified badge to clients.</Text>
           </Row>
         </Card>
       )}
@@ -124,7 +135,7 @@ export default function Verification() {
           );
         })}
       </Card>
-      <Text style={[styles.muted, { marginTop: 8 }]}>Offline demo: "Upload" attaches a placeholder file. Real uploads will be stored securely once the backend is connected.</Text>
+      <Text style={[styles.muted, { marginTop: 8 }]}>File uploads are coming soon: for now “Upload” records the document name, and the team may ask you to send the files by email.</Text>
 
       {!locked && (
         <Button

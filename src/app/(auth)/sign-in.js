@@ -11,7 +11,6 @@ const DEMOS = [
   { key: 'demo.psychologist', email: 'nour@demo.com', icon: 'medkit-outline' },
   { key: 'demo.psychiatrist', email: 'karim.h@demo.com', icon: 'medical-outline' },
   { key: 'demo.org', email: 'hr@acme.demo', icon: 'business-outline' },
-  { key: 'demo.admin', email: 'admin@demo.com', icon: 'shield-outline' },
 ];
 
 export default function SignIn() {
@@ -30,6 +29,7 @@ export default function SignIn() {
       if (result.needs2FA) router.push('/two-factor');
       else router.replace(homeFor(result));
     } catch (err) {
+      if (err.fields?.code === 'setup_required') return router.push({ pathname: '/setup-code', params: { email: e } });
       setError(err.message);
     } finally {
       setBusy(false);
@@ -50,8 +50,9 @@ export default function SignIn() {
       </Pressable>
       {!!error && <Text style={{ color: colors.danger, marginBottom: 10 }}>{error}</Text>}
       <Button title={t('signIn.submit')} onPress={() => submit()} loading={busy} />
+      <Button title={t('signIn.setupCode')} variant="ghost" icon="key-outline" style={{ marginTop: 8 }} onPress={() => router.push({ pathname: '/setup-code', params: { email } })} />
 
-      <Card style={{ marginTop: 24 }}>
+      {__DEV__ && <Card style={{ marginTop: 24 }}>
         <Text style={styles.label}>{t('signIn.demoTitle')}</Text>
         <Text style={styles.muted}>{t('signIn.demoHint')}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
@@ -59,7 +60,7 @@ export default function SignIn() {
             <Button key={d.email} small variant="secondary" icon={d.icon} title={t(d.key)} style={{ flexBasis: '47%', flexGrow: 1 }} onPress={() => submit(d.email, 'demo123')} />
           ))}
         </View>
-      </Card>
+      </Card>}
 
       <Pressable onPress={() => router.replace('/welcome')} style={{ marginTop: 20 }}>
         <Text style={[styles.muted, { textAlign: 'center' }]}>{t('signIn.new')} <Text style={styles.link}>{t('signIn.create')}</Text></Text>

@@ -1,10 +1,9 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useMemo } from 'react';
 import { Text, View } from 'react-native';
-import { buildReceipts, formatMoney, receiptNumber } from '../../components/receipts';
-import { Badge, Button, Card, Divider, EmptyState, Header, Logo, Row, Screen, styles } from '../../components/ui';
+import { formatMoney, PAY_LABEL, payTone, receiptNumber } from '../../components/receipts';
+import { Badge, Button, Card, Divider, EmptyState, Header, Loading, Logo, Row, Screen, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
-import { useCollection } from '../../db/db';
+import { useApi } from '../../api/hooks';
 import { colors } from '../../theme';
 import { comingSoon } from '../../utils/alert';
 import { dateKey, longDate, timeLabel } from '../../utils/date';
@@ -29,31 +28,22 @@ function Line({ label, value, bold, tone }) {
 
 export default function Receipt() {
   const { id } = useLocalSearchParams();
-  const { user } = useAuth();
-  const { data: appointments } = useCollection('appointments');
-  const { data: orders } = useCollection('orders');
-  const { data: products } = useCollection('products');
-  const { data: users } = useCollection('users');
-
-  const r = useMemo(
-    () => buildReceipts({ user, appointments, orders, products, users }).find((x) => x.id === id),
-    [user, appointments, orders, products, users, id],
-  );
+  useAuth();
+  const q = useApi(`/me/receipts/${encodeURIComponent(id)}`);
+  const r = q.data;
 
   if (!r) {
     return (
       <Screen>
         <Header title="Receipt" back />
-        <EmptyState icon="receipt-outline" title="Receipt not found" />
+        {q.isLoading ? <Loading /> : <EmptyState icon="receipt-outline" title="Receipt not found" message={q.error?.message} />}
       </Screen>
     );
   }
 
-  const p = r.payment;
-  const discount = p?.discount ?? 0;
-  const covered = p?.coveredBy ? r.listPrice : 0;
-  const coveredBy = p?.coveredBy && users.find((u) => u.id === p.coveredBy)?.name;
-  const appt = r.kind === 'session' ? r.source : null;
+  const covered = r.coveredBy ? r.price : 0;
+  const appt = r.session;
+  const pay = r.pay;
 
   return (
     <Screen>
@@ -64,7 +54,7 @@ export default function Receipt() {
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={[styles.muted, { fontSize: 12 }]}>Receipt no.</Text>
             <Text style={[styles.body, { fontWeight: '700' }]}>{receiptNumber(r.id)}</Text>
-            <View style={{ marginTop: 6 }}><Badge label={r.status} tone={r.status === 'Paid' ? 'success' : 'tan'} /></View>
+            <View style={{ marginTop: 6 }}>{r.coveredBy ? <Badge label="Covered" tone="success" /> : <Badge label={PAY_LABEL[pay.status]} tone={payTone(pay.status)} />}</View>
           </View>
         </Row>
         <Divider />
@@ -79,19 +69,20 @@ export default function Receipt() {
         <Divider />
         <Line
           label={appt ? `${r.title}\n${longDate(appt.date)} · ${timeLabel(appt.time)} · ${appt.mode === 'online' ? 'Online' : 'In-person'}` : r.title}
-          value={formatMoney(r.listPrice)}
+          value={formatMoney(r.price)}
         />
-        {discount > 0 && <Line label={`Promo ${p.promo ?? ''}`} value={`−${formatMoney(discount)}`} tone={colors.success} />}
-        {covered > 0 && <Line label={`Covered by ${coveredBy ?? 'employer'}`} value={`−${formatMoney(covered)}`} tone={colors.success} />}
-        <Line label="Platform fee" value={formatMoney(0)} />
+        {covered > 0 && <Line label={`Covered by ${r.coveredBy}`} value={`−${formatMoney(covered)}`} tone={colors.success} />}
         <Divider />
-        <Line label="Total" value={formatMoney(r.amount)} bold />
+        <Line label="Total" value={formatMoney(pay.due)} bold />
+        {pay.received > 0 && <Line label="Received" value={formatMoney(pay.received)} tone={colors.success} />}
+        {pay.refunded > 0 && <Line label="Refunded" value={`−${formatMoney(pay.refunded)}`} />}
+        {pay.outstanding > 0 && <Line label="Left to pay" value={formatMoney(pay.outstanding)} bold tone={colors.tan} />}
         <Text style={[styles.muted, { marginTop: 10 }]}>
-          {p?.last4 ? `Paid with ${p.brand} •••• ${p.last4}` : p?.coveredBy ? 'No payment required' : 'Payment recorded'}
+          {covered ? 'No payment required' : pay.outstanding > 0 ? 'Payments are made offline — cash, card at the session or bank transfer.' : 'Payment received — thank you.'}
         </Text>
       </Card>
 
-      <Text style={[styles.muted, { marginTop: 12, textAlign: 'center' }]}>Offline preview — this receipt is for demonstration and is not a tax invoice.</Text>
+      <Text style={[styles.muted, { marginTop: 12, textAlign: 'center' }]}>This receipt is not a tax invoice.</Text>
       <Row style={{ marginTop: 16 }}>
         <Button variant="outline" icon="download-outline" title="Download PDF" style={{ flex: 1 }} onPress={() => comingSoon('PDF receipts')} />
         <Button variant="outline" icon="mail-outline" title="Email receipt" style={{ flex: 1 }} onPress={() => comingSoon('Emailed receipts')} />

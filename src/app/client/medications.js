@@ -2,42 +2,37 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { Switch, Text, View } from 'react-native';
-import { Badge, Button, Card, ChipGroup, EmptyState, Header, Row, Screen, SectionTitle, styles } from '../../components/ui';
+import { Badge, Button, Card, ChipGroup, EmptyState, Header, QueryView, Row, Screen, SectionTitle, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
-import { db, useCollection } from '../../db/db';
+import { api, useApi, useInvalidate } from '../../api/hooks';
 import { colors, radius } from '../../theme';
 import { addDays, dateKey, parseKey, shortDate, timeLabel, todayKey, WEEKDAYS } from '../../utils/date';
 
 const REMINDER_TIMES = ['08:00', '12:00', '18:00', '21:00'].map((t) => ({ value: t, label: timeLabel(t) }));
 
 export default function Medications() {
-  const { user } = useAuth();
-  const { data: meds } = useCollection('medications');
-  const { data: logs } = useCollection('medLogs');
-  const { data: reminders } = useCollection('medReminders');
-  const { data: users } = useCollection('users');
-
+  useAuth();
+  const invalidate = useInvalidate();
+  const q = useApi('/me/medications');
   const mine = useMemo(
-    () => meds.filter((m) => m.clientId === user.id).sort((a, b) => (a.status === 'active' ? -1 : 1) - (b.status === 'active' ? -1 : 1)),
-    [meds, user.id],
+    () => [...(q.data?.items ?? [])].sort((a, b) => (a.status === 'active' ? -1 : 1) - (b.status === 'active' ? -1 : 1)),
+    [q.data],
   );
   const last7 = useMemo(() => Array.from({ length: 7 }, (_, i) => dateKey(addDays(new Date(), i - 6))), []);
-  const prescriberIds = [...new Set(mine.map((m) => m.proId))];
+  const prescribers = [...new Map(mine.filter((m) => m.prescriber).map((m) => [m.prescriber.id, m.prescriber])).values()];
 
-  const takenOn = (medId, day) => logs.some((l) => l.userId === user.id && l.medicationId === medId && l.date === day);
-  const reminderFor = (medId) => reminders.find((r) => r.userId === user.id && r.medicationId === medId);
+  const takenOn = (med, day) => med.takenDates?.includes(day);
+  const reminderFor = (medId) => mine.find((m) => m.id === medId)?.reminder ?? null;
 
   const toggleTaken = async (med) => {
-    const today = todayKey();
-    const existing = logs.find((l) => l.userId === user.id && l.medicationId === med.id && l.date === today);
-    if (existing) await db.remove('medLogs', existing.id);
-    else await db.insert('medLogs', { userId: user.id, medicationId: med.id, date: today });
+    await api(med.takenToday ? 'DELETE' : 'PUT', `/me/medications/${med.id}/taken/${todayKey()}`).catch(() => {});
+    invalidate('/me/medications');
   };
 
   const setReminder = async (med, patch) => {
-    const r = reminderFor(med.id);
-    if (r) await db.update('medReminders', r.id, patch);
-    else await db.insert('medReminders', { userId: user.id, medicationId: med.id, enabled: false, times: ['08:00'], ...patch });
+    const r = reminderFor(med.id) ?? { enabled: false, times: ['08:00'] };
+    await api('PUT', `/me/medications/${med.id}/reminder`, { enabled: patch.enabled ?? r.enabled, times: patch.times ?? r.times }).catch(() => {});
+    invalidate('/me/medications');
   };
 
   return (
@@ -51,15 +46,15 @@ export default function Medications() {
         </Text>
       </Row>
 
-      {mine.length === 0 ? (
+      {q.isLoading || q.error ? <QueryView query={q} /> : mine.length === 0 ? (
         <EmptyState icon="medical-outline" title="No medications" message="Medications prescribed by your psychiatrist will appear here." />
       ) : (
         mine.map((m) => {
-          const prescriber = users.find((u) => u.id === m.proId);
+          const prescriber = m.prescriber;
           const reminder = reminderFor(m.id);
           const active = m.status === 'active';
-          const takenToday = takenOn(m.id, todayKey());
-          const adherence = last7.filter((d) => takenOn(m.id, d)).length;
+          const takenToday = !!m.takenToday;
+          const adherence = last7.filter((d) => takenOn(m, d)).length;
           return (
             <Card key={m.id} style={{ marginTop: 14, opacity: active ? 1 : 0.7 }}>
               <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -79,7 +74,7 @@ export default function Medications() {
                   <SectionTitle>Last 7 days · {adherence}/7</SectionTitle>
                   <Row style={{ justifyContent: 'space-between' }}>
                     {last7.map((d) => {
-                      const taken = takenOn(m.id, d);
+                      const taken = takenOn(m, d);
                       return (
                         <View key={d} style={{ alignItems: 'center', gap: 4 }}>
                           <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: taken ? colors.success : colors.tanSoft }}>
@@ -118,13 +113,13 @@ export default function Medications() {
         })
       )}
 
-      {prescriberIds.length > 0 && (
+      {prescribers.length > 0 && (
         <Button
           title="Message my psychiatrist"
           icon="chatbubble-ellipses-outline"
           variant="outline"
           style={{ marginTop: 20 }}
-          onPress={() => router.push(`/messages/${prescriberIds[0]}`)}
+          onPress={() => router.push(`/messages/${prescribers[0].id}`)}
         />
       )}
       <Text style={[styles.muted, { marginTop: 12, textAlign: 'center' }]}>

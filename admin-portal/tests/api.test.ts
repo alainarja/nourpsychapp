@@ -213,6 +213,10 @@ describe('booking and sessions', () => {
     const pro = await call('GET', '/pros/pro_sarah', { token });
     expect(pro.body.pro.name).toBeTruthy();
     expect((await call('GET', '/pros/pro_sarah/slots', { token })).status).toBe(400);
+    const month = await call('GET', `/pros/pro_sarah/slots?from=${addDays(0)}&days=31`, { token });
+    expect(Object.keys(month.body.days)).toHaveLength(31);
+    expect((await call('GET', '/pros/pro_sarah/slots?days=40', { token })).status).toBe(400);
+    expect(pro.body.canMessage).toBe(false);
     const slot = await freeSlot(token, 'pro_sarah');
     const r = await call('POST', '/appointments', { token, body: { proId: 'pro_sarah', ...slot, mode: 'online' } });
     expect(r.status).toBe(201);
@@ -416,6 +420,16 @@ describe('wellbeing (client)', () => {
     expect((await call('GET', '/me/mirror', { token })).body.items).toHaveLength(2);
   });
 
+  it('turns the answer to Mirror’s goal question into a goal', async () => {
+    const token = await tokenFor('client_hadi');
+    const ask = await call('POST', '/me/mirror', { token, body: { text: 'I want to set a goal' } });
+    expect(ask.body.reply.asksGoal).toBe(true);
+    const r = await call('POST', '/me/mirror', { token, body: { text: 'Walk 10 minutes a day' } });
+    expect(r.body.goal).toMatchObject({ title: 'Walk 10 minutes a day', done: false });
+    const goals = await call('GET', '/me/goals', { token });
+    expect(goals.body.items.some((g: { title: string }) => g.title === 'Walk 10 minutes a day')).toBe(true);
+  });
+
   it('tracks medication adherence and reminders for the client’s own medications', async () => {
     const karim = await tokenFor('pro_karim');
     const med = await call('POST', '/pro/clients/client_hadi/medications', { token: karim, body: { name: 'Sertraline', dose: '50 mg', frequency: 'Daily' } });
@@ -460,9 +474,14 @@ describe('therapist area', () => {
     expect(rx.body.status).toBe('draft');
     expect((await call('POST', `/pro/prescriptions/${rx.body.id}/send`, { token: karim })).status).toBe(400);
     const med = (await db.collection('medications').findOne({ proId: 'pro_karim', clientId: 'client_hadi' }))!;
-    expect((await call('PATCH', `/pro/medications/${med._id}`, { token: karim, body: { status: 'stopped' } })).body.status).toBe('stopped');
+    const stopped = await call('PATCH', `/pro/medications/${med._id}`, { token: karim, body: { status: 'stopped' } });
+    expect(stopped.body).toMatchObject({ status: 'stopped', endDate: addDays(0) });
+    expect(await notes('client_hadi')).toContain('Medication stopped');
     await db.collection('prescriptions').updateOne({ _id: rx.body.id }, { $set: { pharmacy: 'City Pharmacy' } });
     expect((await call('POST', `/pro/prescriptions/${rx.body.id}/send`, { token: karim })).body.status).toBe('sent');
+    expect((await call('DELETE', `/pro/prescriptions/${rx.body.id}`, { token: karim })).status).toBe(409); // sent ones stay
+    const draft = await call('POST', '/pro/clients/client_hadi/prescriptions', { token: karim, body: { medication: 'X', dose: '1', quantity: 1, refills: 0 } });
+    expect((await call('DELETE', `/pro/prescriptions/${draft.body.id}`, { token: karim })).body.ok).toBe(true);
     expect((await call('POST', '/pro/clients/client_sara/prescriptions', { token: karim, body: { medication: 'X', dose: '1', quantity: 1, refills: 0 } })).status).toBe(404);
   });
 
@@ -470,6 +489,12 @@ describe('therapist area', () => {
     const nour = await tokenFor('pro_nour');
     const dash = await call('GET', '/pro/dashboard', { token: nour });
     expect(dash.body.approval.verified).toBe(true);
+    expect(dash.body).toMatchObject({ activeClients: expect.any(Number), sessionsThisWeek: expect.any(Number), bookedThisMonth: expect.any(Number) });
+    const growth = await call('GET', '/pro/growth', { token: nour });
+    expect(growth.body.months).toHaveLength(6);
+    expect(growth.body).toMatchObject({ cancellationRate: expect.any(Number), sales: expect.any(Number) });
+    const clients = await call('GET', '/pro/clients', { token: nour });
+    expect(clients.body.items[0]).toMatchObject({ active: expect.any(Boolean) });
     const cal = await call('GET', `/pro/calendar?from=${addDays(-7)}&to=${addDays(7)}`, { token: nour });
     expect(cal.body.items.every((a: { proId: string }) => a.proId === 'pro_nour')).toBe(true);
     expect((await call('GET', `/pro/calendar?from=${addDays(0)}&to=${addDays(100)}`, { token: nour })).status).toBe(400);
@@ -516,6 +541,48 @@ describe('account deletion', () => {
     await db.collection('users').updateOne({ _id: 'client_layla' as never }, { $set: { password: await hashPassword(PW) } });
     const r = await call('DELETE', '/me', { token: await tokenFor('client_layla'), body: { password: PW } });
     expect(r.body.error).toMatch(/upcoming session/);
+  });
+});
+
+describe('app screens helpers', () => {
+  it('edits a mood, clears Mirror, lists contacts and receipts, opens a seller’s own product', async () => {
+    const token = await tokenFor('client_omar');
+    const mood = await call('POST', '/me/moods', { token, body: { mood: 'sad' } });
+    expect((await call('PATCH', `/me/moods/${mood.body.id}`, { token, body: { mood: 'good' } })).body.mood).toBe('good');
+    await call('POST', '/me/mirror', { token, body: { text: 'hello' } });
+    expect((await call('DELETE', '/me/mirror', { token })).body.deleted).toBe(2);
+    const contacts = await call('GET', '/me/contacts', { token });
+    expect(contacts.body.items.map((c: { id: string }) => c.id)).toContain('pro_nour');
+    expect(contacts.body.items[0].email).toBeUndefined();
+    const receipts = await call('GET', '/me/receipts', { token });
+    expect(receipts.body.items.length).toBeGreaterThan(0);
+    expect(receipts.body.items[0]).toMatchObject({ kind: expect.any(String), billedTo: expect.any(String), pay: { status: expect.any(String) } });
+    const one = await call('GET', `/me/receipts/${receipts.body.items[0].id}`, { token });
+    expect(one.body.id).toBe(receipts.body.items[0].id);
+    const pro = await tokenFor('pro_nour');
+    expect((await call('GET', `/me/receipts/${receipts.body.items[0].id}`, { token: pro })).status).toBe(404);
+    expect((await call('GET', '/me/receipts', { token: pro })).status).toBe(200);
+    expect((await call('GET', '/pro/products/prod_4', { token: pro })).body).toMatchObject({ reviewStatus: 'pending', sold: 0 });
+    expect((await call('GET', '/pro/products/prod_1', { token: pro })).status).toBe(404);
+  });
+
+  it('exports my data and signs out my other devices', async () => {
+    const token = await tokenFor('client_hadi');
+    const other = await tokenFor('client_hadi');
+    const data = await call('GET', '/me/export', { token });
+    expect(data.body.profile.id).toBe('client_hadi');
+    expect(data.body.profile.password).toBeUndefined();
+    expect(Array.isArray(data.body.appointments)).toBe(true);
+    expect((await call('POST', '/auth/sign-out-others', { token })).body.signedOut).toBeGreaterThan(0);
+    expect((await call('GET', '/me', { token: other })).status).toBe(401);
+    expect((await call('GET', '/me', { token })).status).toBe(200);
+  });
+
+  it('answers CORS preflight for the app’s web build', async () => {
+    const res = await dispatch(new Request('http://test.local/api/v1/me', { method: 'OPTIONS', headers: { origin: 'http://localhost:8081' } }));
+    expect(res.status).toBe(204);
+    expect(res.headers.get('access-control-allow-origin')).toBe('http://localhost:8081');
+    expect(res.headers.get('access-control-allow-headers')).toContain('authorization');
   });
 });
 

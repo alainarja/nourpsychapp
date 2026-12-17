@@ -2,38 +2,37 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Avatar, Card, ChipGroup, EmptyState, Header, Input, Rating, Row, Screen, Segmented, styles } from '../../components/ui';
+import { Avatar, Card, ChipGroup, EmptyState, Header, QueryView, Input, Rating, Row, Screen, Segmented, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { QUIZ, SPECIALTIES } from '../../data/matching';
-import { db, useCollection } from '../../db/db';
+import { api, useApi, useInvalidate } from '../../api/hooks';
 import { colors } from '../../theme';
 
 const FILTERS = ['All', 'Favorites', ...SPECIALTIES].map((v) => ({ value: v, label: v }));
 
 export default function FindMatch() {
-  const { user } = useAuth();
-  const { data: users } = useCollection('users');
-  const { data: favorites } = useCollection('favorites');
+  useAuth();
+  const invalidate = useInvalidate();
+  const prosQ = useApi('/pros?limit=50');
+  const favQ = useApi('/me/favorites');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
   const [type, setType] = useState('all');
 
-  const favSet = useMemo(() => new Set(favorites.filter((f) => f.userId === user.id).map((f) => f.proId)), [favorites, user.id]);
+  const favSet = useMemo(() => new Set((favQ.data?.items ?? []).map((p) => p.id)), [favQ.data]);
 
   const pros = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return users
-      .filter((u) => u.role === 'pro')
+    return (prosQ.data?.items ?? [])
       .filter((u) => type === 'all' || u.proType === type)
       .filter((u) => filter === 'All' || (filter === 'Favorites' ? favSet.has(u.id) : u.specialties?.includes(filter)))
       .filter((u) => !q || u.name.toLowerCase().includes(q) || u.specialties?.some((s) => s.toLowerCase().includes(q)))
       .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
-  }, [users, query, filter, type, favSet]);
+  }, [prosQ.data, query, filter, type, favSet]);
 
   const toggleFav = async (proId) => {
-    const existing = favorites.find((f) => f.userId === user.id && f.proId === proId);
-    if (existing) await db.remove('favorites', existing.id);
-    else await db.insert('favorites', { userId: user.id, proId });
+    await api(favSet.has(proId) ? 'DELETE' : 'PUT', `/me/favorites/${encodeURIComponent(proId)}`).catch(() => {});
+    invalidate('/me/favorites', `/pros/${proId}`);
   };
 
   return (
@@ -58,6 +57,7 @@ export default function FindMatch() {
       />
       <ChipGroup scroll small options={FILTERS} value={filter} onChange={setFilter} />
 
+      <QueryView query={prosQ}>
       <View style={{ gap: 12, marginTop: 14 }}>
         {pros.length === 0 && <EmptyState icon="search-outline" title="No matches" message="Try another filter or search term." />}
         {pros.map((p) => (
@@ -80,6 +80,7 @@ export default function FindMatch() {
           </Card>
         ))}
       </View>
+      </QueryView>
     </Screen>
   );
 }

@@ -1,9 +1,9 @@
 // Psychiatrist-only panels for the client record: medications and e-prescriptions (simulated).
+// Data comes from GET /pro/clients/:id; after a change, onChange() refreshes that record.
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { notifyUser } from '../../db/actions';
-import { db, useCollection } from '../../db/db';
+import { api } from '../../api/hooks';
 import { colors } from '../../theme';
 import { confirm, notify } from '../../utils/alert';
 import { longDate, todayKey } from '../../utils/date';
@@ -12,18 +12,26 @@ import { Badge, Button, Card, ChipGroup, EmptyState, Input, Row, Segmented, styl
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMPTY_MED = { name: '', dose: '', frequency: '', startDate: '', instructions: '' };
 
-export function MedicationsPanel({ proId, clientId }) {
-  const { data } = useCollection('medications');
+// Runs a write; shows the server's message if it fails. Resolves to true on success.
+async function attempt(fn, onChange) {
+  try {
+    await fn();
+    await onChange?.();
+    return true;
+  } catch (e) {
+    notify('Couldn’t save', e.message);
+    return false;
+  }
+}
+
+export function MedicationsPanel({ proId, clientId, meds: data = [], onChange }) {
   const [filter, setFilter] = useState('active');
   const [editing, setEditing] = useState(null); // null | 'new' | med id
   const [form, setForm] = useState(EMPTY_MED);
   const [error, setError] = useState('');
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
 
-  const meds = useMemo(
-    () => data.filter((m) => m.clientId === clientId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [data, clientId],
-  );
+  const meds = useMemo(() => [...data].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [data]);
   const shown = meds.filter((m) => m.status === filter);
 
   const open = (med) => {
@@ -35,21 +43,16 @@ export function MedicationsPanel({ proId, clientId }) {
   const save = async () => {
     if (!form.name.trim() || !form.dose.trim() || !form.frequency.trim()) return setError('Name, dose and frequency are required.');
     if (form.startDate && !DATE_RE.test(form.startDate)) return setError('Start date must be YYYY-MM-DD.');
-    const fields = { name: form.name.trim(), dose: form.dose.trim(), frequency: form.frequency.trim(), startDate: form.startDate, instructions: form.instructions.trim() };
-    if (editing === 'new') {
-      await db.insert('medications', { ...fields, clientId, proId, status: 'active' });
-      await notifyUser(clientId, { title: 'New medication added', body: `${fields.name} ${fields.dose} · ${fields.frequency}`, type: 'system', link: '/client/medications' });
-    } else {
-      await db.update('medications', editing, fields);
-      await notifyUser(clientId, { title: 'Medication updated', body: `${fields.name} ${fields.dose} · ${fields.frequency}`, type: 'system', link: '/client/medications' });
-    }
-    setEditing(null);
+    const fields = { name: form.name.trim(), dose: form.dose.trim(), frequency: form.frequency.trim(), instructions: form.instructions.trim(), ...(form.startDate ? { startDate: form.startDate } : {}) };
+    // The server notifies the client.
+    const ok = await attempt(() => (editing === 'new'
+      ? api('POST', `/pro/clients/${encodeURIComponent(clientId)}/medications`, fields)
+      : api('PATCH', `/pro/medications/${editing}`, fields)), onChange);
+    if (ok) setEditing(null);
   };
 
-  const stop = (med) => confirm('Stop medication?', `${med.name} ${med.dose} will be marked as stopped today.`, async () => {
-    await db.update('medications', med.id, { status: 'stopped', endDate: todayKey() });
-    await notifyUser(clientId, { title: 'Medication stopped', body: `${med.name} was stopped by your psychiatrist.`, type: 'system', link: '/client/medications' });
-  }, 'Stop', true);
+  const stop = (med) => confirm('Stop medication?', `${med.name} ${med.dose} will be marked as stopped today.`, () =>
+    attempt(() => api('PATCH', `/pro/medications/${med.id}`, { status: 'stopped', endDate: todayKey() }), onChange), 'Stop', true);
 
   return (
     <>
@@ -114,19 +117,14 @@ export function MedicationsPanel({ proId, clientId }) {
 
 const EMPTY_RX = { medication: '', dose: '', quantity: '30', refills: '0', pharmacy: '' };
 
-export function PrescriptionsPanel({ proId, clientId, clientName }) {
-  const { data: rxs } = useCollection('prescriptions');
-  const { data: meds } = useCollection('medications');
+export function PrescriptionsPanel({ proId, clientId, clientName, prescriptions: rxs = [], meds = [], onChange }) {
   const [composing, setComposing] = useState(false);
   const [form, setForm] = useState(EMPTY_RX);
   const [error, setError] = useState('');
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
 
-  const list = useMemo(
-    () => rxs.filter((r) => r.clientId === clientId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [rxs, clientId],
-  );
-  const activeMeds = meds.filter((m) => m.clientId === clientId && m.status === 'active');
+  const list = useMemo(() => [...rxs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [rxs]);
+  const activeMeds = meds.filter((m) => m.status === 'active');
 
   const pickMed = (id) => {
     const m = activeMeds.find((x) => x.id === id);
@@ -140,9 +138,10 @@ export function PrescriptionsPanel({ proId, clientId, clientName }) {
     if (!Number.isInteger(quantity) || quantity <= 0) return setError('Quantity must be a whole number above 0.');
     if (!Number.isInteger(refills) || refills < 0 || refills > 12) return setError('Refills must be between 0 and 12.');
     if (!form.pharmacy.trim()) return setError('Choose a pharmacy.');
-    await db.insert('prescriptions', {
-      clientId, proId, medication: form.medication.trim(), dose: form.dose.trim(), quantity, refills, pharmacy: form.pharmacy.trim(), status: 'draft',
-    });
+    const ok = await attempt(() => api('POST', `/pro/clients/${encodeURIComponent(clientId)}/prescriptions`, {
+      medication: form.medication.trim(), dose: form.dose.trim(), quantity, refills, pharmacy: form.pharmacy.trim(),
+    }), onChange);
+    if (!ok) return;
     setForm(EMPTY_RX);
     setComposing(false);
     setError('');
@@ -152,9 +151,7 @@ export function PrescriptionsPanel({ proId, clientId, clientName }) {
     'Sign & send prescription?',
     `${rx.medication} ${rx.dose} × ${rx.quantity} (${rx.refills} refills) to ${rx.pharmacy} for ${clientName}.`,
     async () => {
-      await db.update('prescriptions', rx.id, { status: 'sent', sentAt: new Date().toISOString() });
-      await notifyUser(clientId, { title: 'Prescription sent', body: `${rx.medication} ${rx.dose} was sent to ${rx.pharmacy}.`, type: 'system', link: '/client/medications' });
-      notify('Prescription sent', 'Simulated — no pharmacy was contacted.');
+      if (await attempt(() => api('POST', `/pro/prescriptions/${rx.id}/send`), onChange)) notify('Prescription sent', 'Simulated — no pharmacy was contacted.');
     },
     'Sign & send',
   );
@@ -210,7 +207,7 @@ export function PrescriptionsPanel({ proId, clientId, clientName }) {
           </Row>
           {rx.status === 'draft' && rx.proId === proId && (
             <Row style={{ marginTop: 12 }}>
-              <Pressable hitSlop={8} onPress={() => confirm('Delete draft?', '', () => db.remove('prescriptions', rx.id), 'Delete', true)} style={{ padding: 8 }}>
+              <Pressable hitSlop={8} onPress={() => confirm('Delete draft?', '', () => attempt(() => api('DELETE', `/pro/prescriptions/${rx.id}`), onChange), 'Delete', true)} style={{ padding: 8 }}>
                 <Ionicons name="trash-outline" size={18} color={colors.danger} />
               </Pressable>
               <Button small title="Sign & send" icon="send-outline" style={{ flex: 1 }} onPress={() => send(rx)} />
@@ -223,9 +220,7 @@ export function PrescriptionsPanel({ proId, clientId, clientName }) {
 }
 
 // Allergies / conditions shared context for the client record (one row per pro + client).
-export function ClinicalProfileCard({ proId, clientId }) {
-  const { data } = useCollection('clinicalProfiles');
-  const profile = data.find((p) => p.proId === proId && p.clientId === clientId);
+export function ClinicalProfileCard({ clientId, profile, onChange }) {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ allergies: '', conditions: '' });
 
@@ -236,9 +231,7 @@ export function ClinicalProfileCard({ proId, clientId }) {
 
   const save = async () => {
     const fields = { allergies: form.allergies.trim(), conditions: form.conditions.trim() };
-    if (profile) await db.update('clinicalProfiles', profile.id, fields);
-    else await db.insert('clinicalProfiles', { proId, clientId, ...fields });
-    setEditing(false);
+    if (await attempt(() => api('PUT', `/pro/clients/${encodeURIComponent(clientId)}/clinical-profile`, fields), onChange)) setEditing(false);
   };
 
   return (

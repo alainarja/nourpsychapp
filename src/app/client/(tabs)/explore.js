@@ -2,10 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Avatar, Badge, ChipGroup, EmptyState, Header, ProductCover, Row, Screen, Segmented, styles } from '../../../components/ui';
+import { Avatar, Badge, ChipGroup, EmptyState, Header, QueryView, ProductCover, Row, Screen, Segmented, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
 import { CATEGORIES, RESOURCE_TYPES, WORKSHOP_FORMATS, isAvailable, workshopWhen } from '../../../data/marketplace';
-import { useCollection } from '../../../db/db';
+import { useApi } from '../../../api/hooks';
 import { colors, radius, shadow } from '../../../theme';
 
 const RESOURCE_FILTERS = [{ value: 'all', label: 'All' }, ...RESOURCE_TYPES.filter((t) => t.value !== 'other')];
@@ -15,14 +15,15 @@ const byDate = (a, b) => (a.format === 'live' ? a.date + a.time : 'z').localeCom
 
 export default function Marketplace() {
   const { section: initialSection } = useLocalSearchParams();
-  const { user } = useAuth();
-  const { data: products } = useCollection('products');
-  const { data: orders } = useCollection('orders');
-  const { data: users } = useCollection('users');
+  useAuth();
+  const productsQ = useApi('/products?limit=50');
+  const purchasesQ = useApi('/me/purchases?limit=50');
+  const products = useMemo(() => productsQ.data?.items ?? [], [productsQ.data]);
+  const orders = useMemo(() => purchasesQ.data?.items ?? [], [purchasesQ.data]);
   const [section, setSection] = useState(initialSection === 'resource' ? 'resource' : 'workshop');
   const [filter, setFilter] = useState('all');
 
-  const owned = useMemo(() => new Set(orders.filter((o) => o.buyerId === user.id).map((o) => o.productId)), [orders, user.id]);
+  const owned = useMemo(() => new Set(orders.map((o) => o.productId)), [orders]);
   const list = useMemo(() => {
     const key = section === 'workshop' ? 'format' : 'resourceType';
     const items = products.filter((p) => p.category === section && isAvailable(p) && (filter === 'all' || p[key] === filter));
@@ -40,12 +41,13 @@ export default function Marketplace() {
       <Segmented options={CATEGORIES} value={section} onChange={changeSection} style={{ marginBottom: 12 }} />
       <ChipGroup options={section === 'workshop' ? WORKSHOP_FILTERS : RESOURCE_FILTERS} value={filter} onChange={setFilter} scroll small />
 
+      <QueryView query={productsQ}>
       {list.length === 0 ? (
         <EmptyState icon={section === 'workshop' ? 'easel-outline' : 'book-outline'} title="Nothing here yet" message="New workshops and resources are added regularly." />
       ) : section === 'workshop' ? (
         <View style={{ gap: 12, marginTop: 14 }}>
           {list.map((p) => {
-            const host = users.find((u) => u.id === p.sellerId);
+            const host = p.seller;
             return (
               <Pressable
                 key={p.id}
@@ -90,6 +92,7 @@ export default function Marketplace() {
           ))}
         </View>
       )}
+      </QueryView>
     </Screen>
   );
 }

@@ -34,7 +34,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#F6EFE4"
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "extra": {
       "router": {

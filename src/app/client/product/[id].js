@@ -1,12 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { Avatar, Badge, Button, Card, EmptyState, Header, ProductCover, Row, Screen, styles } from '../../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Header, Loading, ProductCover, Row, Screen, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
-import { isLive, isWorkshop, kindLabel, seatsLeft, workshopWhen } from '../../../data/marketplace';
-import { apptDateTime, purchaseProduct } from '../../../db/actions';
-import { useCollection } from '../../../db/db';
+import { isLive, isWorkshop, kindLabel, workshopWhen } from '../../../data/marketplace';
+import { api, useApi, useInvalidate } from '../../../api/hooks';
+import { apptDateTime } from '../../../utils/sessions';
 import { colors } from '../../../theme';
 import { notify } from '../../../utils/alert';
 
@@ -34,29 +34,28 @@ function useNow() {
 
 export default function ProductDetail() {
   const { id } = useLocalSearchParams();
-  const { user } = useAuth();
-  const { data: products, loading } = useCollection('products');
-  const { data: users } = useCollection('users');
-  const { data: orders } = useCollection('orders');
+  useAuth();
+  const invalidate = useInvalidate();
+  const q = useApi(`/products/${encodeURIComponent(id)}`);
   const [busy, setBusy] = useState(false);
   const now = useNow();
 
-  const product = products.find((p) => p.id === id);
-  const seller = users.find((u) => u.id === product?.sellerId);
-  const owned = useMemo(() => orders.some((o) => o.productId === id && o.buyerId === user.id), [orders, id, user.id]);
+  const product = q.data?.product;
+  const seller = product?.seller;
+  const owned = !!q.data?.purchased;
 
   if (!product) {
     return (
       <Screen>
         <Header title="Product" back />
-        {!loading && <EmptyState title="Product not found" />}
+        {q.isLoading ? <Loading /> : <EmptyState title="Product not found" message={q.error?.message} />}
       </Screen>
     );
   }
 
   const workshop = isWorkshop(product);
   const live = isLive(product);
-  const left = seatsLeft(product, orders);
+  const left = live ? product.seatsLeft : null;
   const start = live ? apptDateTime(product) : null;
   const end = live ? new Date(start.getTime() + (product.duration ?? 60) * 60000) : null;
   const roomOpen = live && now >= start - JOIN_EARLY_MS && now <= end;
@@ -65,7 +64,8 @@ export default function ProductDetail() {
     if (product.price) return router.push({ pathname: '/checkout', params: { type: 'product', productId: product.id } });
     setBusy(true);
     try {
-      await purchaseProduct(product, user.id);
+      await api('POST', `/products/${encodeURIComponent(product.id)}/purchase`);
+      invalidate(`/products/${product.id}`, '/me/purchases', '/products');
       notify(workshop ? "You're registered" : 'Added to My Purchases', workshop ? `${product.title}\n${workshopWhen(product)}` : product.title);
     } catch (e) {
       notify('Could not register', e.message);
@@ -124,7 +124,7 @@ export default function ProductDetail() {
       )}
 
       {seller && (
-        <Card style={{ marginTop: 16 }} onPress={seller.role === 'pro' ? () => router.push(`/client/therapist/${seller.id}`) : undefined}>
+        <Card style={{ marginTop: 16 }} onPress={() => router.push(`/client/therapist/${seller.id}`)}>
           <Row gap={12}>
             <Avatar name={seller.name} size={44} />
             <View style={{ flex: 1 }}>

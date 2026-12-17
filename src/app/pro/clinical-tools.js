@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
-import { useProData } from '../../components/pro/useProData';
+import { useApi } from '../../api/hooks';
 import { Button, Card, ChipGroup, Header, MenuRow, Screen, SectionTitle, styles } from '../../components/ui';
 import { ASSESSMENTS } from '../../data/assessments';
 import { comingSoon } from '../../utils/alert';
@@ -14,7 +14,8 @@ const WORKSHEETS = [
 ];
 
 export default function ClinicalTools() {
-  const { clients } = useProData();
+  const clientsQ = useApi('/pro/clients');
+  const clients = clientsQ.data?.items ?? [];
   const [picking, setPicking] = useState(null);
   const [clientId, setClientId] = useState(null);
 
@@ -30,7 +31,7 @@ export default function ClinicalTools() {
             <>
               <Text style={[styles.label, { marginTop: 12 }]}>Choose client</Text>
               {clients.length ? (
-                <ChipGroup small scroll options={clients.map((c) => ({ value: c.id, label: c.user.name }))} value={clientId} onChange={setClientId} />
+                <ChipGroup small scroll options={clients.map((c) => ({ value: c.id, label: c.name }))} value={clientId} onChange={setClientId} />
               ) : (
                 <Text style={styles.muted}>No clients yet.</Text>
               )}

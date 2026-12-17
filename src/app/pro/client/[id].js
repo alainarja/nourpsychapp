@@ -3,39 +3,47 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ClinicalProfileCard, MedicationsPanel, PrescriptionsPanel } from '../../../components/pro/MedicationPanels';
-import { useProData } from '../../../components/pro/useProData';
-import { Avatar, Badge, Button, Card, ChipGroup, EmptyState, Header, Input, Row, Screen, Segmented, StatCard, styles } from '../../../components/ui';
+import { api, useApi, useInvalidate } from '../../../api/hooks';
+import { useAuth } from '../../../context/AuthContext';
+import { Avatar, Badge, Button, Card, ChipGroup, EmptyState, Header, Input, Loading, Row, Screen, Segmented, StatCard, styles } from '../../../components/ui';
 import { ASSESSMENTS } from '../../../data/assessments';
 import { NOTE_TEMPLATES } from '../../../data/noteTemplates';
-import { apptDateTime, cancelAppointment, completeAppointment, sortByDateTime } from '../../../db/actions';
-import { db, useCollection } from '../../../db/db';
+import { apptDateTime } from '../../../utils/sessions';
 import { colors } from '../../../theme';
-import { confirm } from '../../../utils/alert';
+import { confirm, notify } from '../../../utils/alert';
 import { longDate, shortDate, timeLabel } from '../../../utils/date';
 
 const STATUS_TONE = { booked: 'primary', completed: 'success', cancelled: 'muted' };
 
 export default function ClientRecord() {
   const { id } = useLocalSearchParams();
-  const { me, user, usersById, myAppts } = useProData();
-  const { data: notes } = useCollection('notes');
-  const { data: assessments } = useCollection('assessments');
+  const { user } = useAuth();
+  const me = user?.id;
+  const invalidate = useInvalidate();
+  const path = `/pro/clients/${encodeURIComponent(id)}`;
+  const q = useApi(path);
+  const refresh = () => invalidate(path);
   const [tab, setTab] = useState('sessions');
   const [draft, setDraft] = useState('');
   const [template, setTemplate] = useState(null);
 
-  const client = usersById[id];
-  const appts = useMemo(() => sortByDateTime(myAppts.filter((a) => a.clientId === id), -1), [myAppts, id]);
-  const myNotes = useMemo(
-    () => notes.filter((n) => n.proId === me && n.clientId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [notes, me, id],
-  );
-  const results = useMemo(
-    () => assessments.filter((a) => a.userId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [assessments, id],
-  );
+  const rec = q.data;
+  const client = rec?.client;
+  // Newest first from the API.
+  const appts = useMemo(() => rec?.sessions ?? [], [rec]);
+  const myNotes = rec?.notes ?? [];
+  const results = rec?.assessments ?? [];
 
-  if (!client) return <Screen><Header title="Client" back /><EmptyState title="Client not found" /></Screen>;
+  if (!client) return <Screen><Header title="Client" back />{q.isLoading ? <Loading /> : <EmptyState title="Client not found" message={q.error?.message} />}</Screen>;
+
+  const act = async (fn, after = []) => {
+    try {
+      await fn();
+    } catch (e) {
+      notify('Couldn’t update', e.message);
+    }
+    invalidate(path, '/pro/dashboard', '/pro/calendar', '/pro/clients', ...after);
+  };
 
   const isPsychiatrist = user?.proType === 'psychiatrist';
   const now = new Date();
@@ -50,9 +58,14 @@ export default function ClientRecord() {
 
   const saveNote = async () => {
     if (!draft.trim()) return;
-    await db.insert('notes', { proId: me, clientId: id, text: draft.trim(), template });
-    setDraft('');
-    setTemplate(null);
+    try {
+      await api('POST', `${path}/notes`, { text: draft.trim(), template });
+      setDraft('');
+      setTemplate(null);
+      refresh();
+    } catch (e) {
+      notify('Couldn’t save the note', e.message);
+    }
   };
 
   return (
@@ -79,7 +92,7 @@ export default function ClientRecord() {
         <Badge label="Confidential — visible only to you" tone="tan" />
       </Row>
 
-      <ClinicalProfileCard proId={me} clientId={id} />
+      <ClinicalProfileCard clientId={id} profile={rec.clinicalProfile} onChange={refresh} />
 
       {isPsychiatrist ? (
         <View style={{ marginBottom: 14 }}>
@@ -102,8 +115,8 @@ export default function ClientRecord() {
         />
       )}
 
-      {tab === 'meds' && isPsychiatrist && <MedicationsPanel proId={me} clientId={id} />}
-      {tab === 'rx' && isPsychiatrist && <PrescriptionsPanel proId={me} clientId={id} clientName={client.name} />}
+      {tab === 'meds' && isPsychiatrist && <MedicationsPanel proId={me} clientId={id} meds={rec.medications} onChange={refresh} />}
+      {tab === 'rx' && isPsychiatrist && <PrescriptionsPanel proId={me} clientId={id} clientName={client.name} prescriptions={rec.prescriptions} meds={rec.medications} onChange={refresh} />}
 
       {tab === 'sessions' && (appts.length === 0 ? <EmptyState title="No sessions" /> : appts.map((a) => {
         const isPast = apptDateTime(a) <= now;
@@ -119,13 +132,13 @@ export default function ClientRecord() {
             {a.status === 'booked' && (
               <Row style={{ marginTop: 12 }}>
                 {!isPast && a.mode === 'online' && <Button small title="Join" icon="videocam-outline" style={{ flex: 1 }} onPress={() => router.push(`/call/${a.id}`)} />}
-                {isPast && <Button small title="Mark completed" icon="checkmark" style={{ flex: 1 }} onPress={() => completeAppointment(a.id)} />}
+                {isPast && <Button small title="Mark completed" icon="checkmark" style={{ flex: 1 }} onPress={() => act(() => api('POST', `/appointments/${a.id}/complete`))} />}
                 <Button
                   small
                   variant="danger"
                   title="Cancel"
                   style={{ flex: 1 }}
-                  onPress={() => confirm('Cancel session?', `${longDate(a.date)} at ${timeLabel(a.time)} with ${client.name}`, () => cancelAppointment(a.id, 'pro'), 'Cancel session', true)}
+                  onPress={() => confirm('Cancel session?', `${longDate(a.date)} at ${timeLabel(a.time)} with ${client.name}`, () => act(() => api('POST', `/appointments/${a.id}/cancel`, {})), 'Cancel session', true)}
                 />
               </Row>
             )}
@@ -150,7 +163,7 @@ export default function ClientRecord() {
                   <Text style={styles.muted}>{new Date(n.createdAt).toLocaleDateString()}</Text>
                   {!!n.template && <Badge label={n.template.toUpperCase()} />}
                 </Row>
-                <Pressable hitSlop={8} onPress={() => confirm('Delete note?', 'This cannot be undone.', () => db.remove('notes', n.id), 'Delete', true)}>
+                <Pressable hitSlop={8} onPress={() => confirm('Delete note?', 'This cannot be undone.', () => act(() => api('DELETE', `/pro/notes/${n.id}`)), 'Delete', true)}>
                   <Ionicons name="trash-outline" size={18} color={colors.danger} />
                 </Pressable>
               </Row>

@@ -1,9 +1,11 @@
 import { Text, TextInput, View } from 'react-native';
-import { DEMO_CODE } from '../context/AuthContext';
 import { useI18n } from '../i18n';
 import { colors, radius } from '../theme';
 
-// Large, letter-spaced 6-digit code field with the offline-demo hint underneath.
+// The local demo server (no email provider configured) always accepts this code.
+const DEMO_CODE = '123456';
+
+// Large, letter-spaced 6-digit code field; in development builds, the demo-code hint underneath.
 export function CodeInput({ value, onChange, onSubmit, autoFocus = true }) {
   return (
     <View style={{ marginBottom: 12 }}>
@@ -31,6 +33,7 @@ export function CodeInput({ value, onChange, onSubmit, autoFocus = true }) {
 
 export function DemoCodeHint() {
   const { t } = useI18n();
+  if (!__DEV__) return null;
   return (
     <Text style={{ color: colors.tan, fontSize: 12, textAlign: 'center', marginTop: 8, fontWeight: '600' }}>
       {t('common.demoCode', undefined, { code: DEMO_CODE })}

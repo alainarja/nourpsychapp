@@ -2,23 +2,26 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
-import { useProData } from '../../components/pro/useProData';
+import { api, useApi, useInvalidate } from '../../api/hooks';
+import { useAuth } from '../../context/AuthContext';
 import { Button, Card, ChipGroup, Header, Input, Row, Screen, SectionTitle, styles } from '../../components/ui';
 import { DRAFT_TEMPLATES, NOTE_TEMPLATES } from '../../data/noteTemplates';
-import { db } from '../../db/db';
 import { colors } from '../../theme';
 import { notify } from '../../utils/alert';
-import { longDate, timeLabel } from '../../utils/date';
+import { longDate } from '../../utils/date';
 
 export default function Assistant() {
-  const { me, user, clients } = useProData();
+  const { user } = useAuth();
+  const invalidate = useInvalidate();
+  const clientsQ = useApi('/pro/clients');
+  const clients = clientsQ.data?.items ?? [];
   const [template, setTemplate] = useState('soap');
   const [picked, setClientId] = useState(null);
   const [fields, setFields] = useState({ observations: '', interventions: '', plan: '' });
   const [draft, setDraft] = useState('');
   const set = (k) => (v) => setFields((f) => ({ ...f, [k]: v }));
 
-  // Collections load async, so default to the first client once they arrive.
+  // Clients load async, so default to the first client once they arrive.
   const clientId = picked ?? clients[0]?.id ?? null;
   const client = clients.find((c) => c.id === clientId);
 
@@ -26,19 +29,24 @@ export default function Assistant() {
     const tpl = DRAFT_TEMPLATES.find((t) => t.id === template);
     setDraft(tpl.build({
       ...fields,
-      clientName: client?.user.name ?? 'Client',
+      clientName: client?.name ?? 'Client',
       proName: user?.name ?? '',
       date: new Date().toLocaleDateString(),
-      nextSession: client?.next ? `${longDate(client.next.date)} at ${timeLabel(client.next.time)}` : null,
+      nextSession: client?.nextSession ? longDate(client.nextSession) : null,
     }));
   };
 
   const saveToNotes = async () => {
     if (!clientId) return notify('Choose a client first');
     const isNote = NOTE_TEMPLATES.some((t) => t.id === template);
-    await db.insert('notes', { proId: me, clientId, text: draft.trim(), template: isNote ? template : null });
-    notify('Saved to client notes');
-    router.push(`/pro/client/${clientId}`);
+    try {
+      await api('POST', `/pro/clients/${encodeURIComponent(clientId)}/notes`, { text: draft.trim(), template: isNote ? template : null });
+      invalidate(`/pro/clients/${clientId}`);
+      notify('Saved to client notes');
+      router.push(`/pro/client/${clientId}`);
+    } catch (e) {
+      notify('Couldn’t save the note', e.message);
+    }
   };
 
   return (
@@ -56,7 +64,7 @@ export default function Assistant() {
 
       <SectionTitle>Client</SectionTitle>
       {clients.length ? (
-        <ChipGroup small scroll options={clients.map((c) => ({ value: c.id, label: c.user.name }))} value={clientId} onChange={setClientId} />
+        <ChipGroup small scroll options={clients.map((c) => ({ value: c.id, label: c.name }))} value={clientId} onChange={setClientId} />
       ) : (
         <Text style={styles.muted}>No clients yet.</Text>
       )}

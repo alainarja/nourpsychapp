@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
 import { colors } from '../../theme';
 import { notify } from '../../utils/alert';
+import { passwordOk } from '../../utils/password';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -26,14 +27,20 @@ export default function ForgotPassword() {
     setError('');
     if (!EMAIL_RE.test(email.trim())) return setError(t('signUp.err.email'));
     setBusy(true);
-    await requestPasswordReset(email.trim());
-    setBusy(false);
-    setStep(2);
+    try {
+      await requestPasswordReset(email.trim());
+      setStep(2);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const reset = async () => {
     setError('');
     if (pw !== pw2) return setError(t('forgot.mismatch'));
+    if (!passwordOk(pw)) return setError(t('signUp.err.password'));
     setBusy(true);
     try {
       await resetPassword(email, code, pw);

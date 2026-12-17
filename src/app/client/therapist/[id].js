@@ -1,67 +1,56 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Calendar, TimeSlots } from '../../../components/Calendar';
 import { Stars } from '../../../components/Stars';
-import { Avatar, Button, Card, Chip, EmptyState, Header, Rating, Row, Screen, SectionTitle, Segmented, styles } from '../../../components/ui';
+import { Avatar, Button, Card, Chip, EmptyState, Header, Loading, Rating, Row, Screen, SectionTitle, Segmented, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
-import { availableSlots, bookAppointment, cancelAppointment } from '../../../db/actions';
-import { useCollection } from '../../../db/db';
+import { api, useApi, useInvalidate } from '../../../api/hooks';
 import { colors } from '../../../theme';
 import { notify } from '../../../utils/alert';
 import { addDays, dateKey, longDate, shortDate, timeLabel } from '../../../utils/date';
 
 export default function TherapistBooking() {
   const { id, reschedule } = useLocalSearchParams();
-  const { user } = useAuth();
-  const { data: users, loading } = useCollection('users');
-  const { data: appointments } = useCollection('appointments');
-  const { data: reviews } = useCollection('reviews');
-  const pro = users.find((u) => u.id === id && u.role === 'pro');
+  useAuth();
+  const invalidate = useInvalidate();
+  const detail = useApi(`/pros/${encodeURIComponent(id)}`);
+  const pro = detail.data?.pro;
+  // Free slots for the next 31 days, in one request.
+  const slotsQ = useApi(pro ? `/pros/${encodeURIComponent(id)}/slots?from=${dateKey()}&days=31` : null);
+  const freeByDay = useMemo(() => slotsQ.data?.days ?? {}, [slotsQ.data]);
 
   const modes = pro?.sessionTypes?.length ? pro.sessionTypes : ['online'];
   const [mode, setMode] = useState(modes[0]);
-  const [date, setDate] = useState(null);
+  const [pickedDate, setDate] = useState(null);
   const [time, setTime] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  // Default to the first day within 30 days that still has a free slot.
-  useEffect(() => {
-    if (!pro || date) return;
-    for (let i = 0; i < 30; i++) {
-      const key = dateKey(addDays(new Date(), i));
-      if (availableSlots(pro, key, appointments).length) return setDate(key);
-    }
-    setDate(dateKey());
-  }, [pro, appointments, date]);
+  // Until the client picks a day, show the first day that still has a free slot.
+  const date = pickedDate ?? (slotsQ.data ? Object.keys(freeByDay).find((k) => freeByDay[k].length) ?? dateKey() : null);
 
-  const proReviews = useMemo(
-    () => reviews.filter((r) => r.proId === id).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
-    [reviews, id],
-  );
-  // Messaging opens once there's a (non-cancelled) booking between the two.
-  const canMessage = useMemo(
-    () => appointments.some((a) => a.proId === id && a.clientId === user.id && a.status !== 'cancelled'),
-    [appointments, id, user.id],
-  );
+  const proReviews = detail.data?.reviews ?? [];
+  // Messaging opens once there's a booked or completed session between the two.
+  const canMessage = !!detail.data?.canMessage;
 
   const slots = useMemo(
-    () => (pro && date ? availableSlots(pro, date, appointments).map((t) => ({ value: t, label: timeLabel(t) })) : []),
-    [pro, date, appointments],
+    () => (date ? (freeByDay[date] ?? []).map((t) => ({ value: t, label: timeLabel(t) })) : []),
+    [date, freeByDay],
   );
 
   if (!pro) {
     return (
       <Screen>
         <Header title="Book a Session" back />
-        {!loading && <EmptyState title="Professional not found" />}
+        {detail.isLoading ? <Loading /> : <EmptyState title="Professional not found" message={detail.error?.message} />}
       </Screen>
     );
   }
 
   const today = new Date(new Date().setHours(0, 0, 0, 0));
-  const isDisabled = (d) => d < today || !(pro.availability?.[d.getDay()]?.length);
+  const lastDay = addDays(today, 30);
+  const isDisabled = (d) => d < today || d > lastDay || !(freeByDay[dateKey(d)]?.length ?? pro.availability?.[d.getDay()]?.length);
 
   const book = async () => {
     // New bookings go through checkout; reschedules keep the original payment.
@@ -71,12 +60,13 @@ export default function TherapistBooking() {
     }
     setBusy(true);
     try {
-      await bookAppointment({ pro, clientId: user.id, date, time, mode });
-      if (reschedule) await cancelAppointment(reschedule, 'client');
-      notify(reschedule ? 'Session rescheduled' : 'Session booked', `${pro.name}\n${longDate(date)} at ${timeLabel(time)} · ${mode === 'online' ? 'Online' : 'In-person'}`);
+      await api('POST', `/appointments/${encodeURIComponent(reschedule)}/reschedule`, { date, time });
+      invalidate('/me/appointments', `/pros/${id}`);
+      notify('Session rescheduled', `${pro.name}\n${longDate(date)} at ${timeLabel(time)} · ${mode === 'online' ? 'Online' : 'In-person'}`);
       router.replace('/client/therapy');
     } catch (e) {
-      notify('Could not book', e.message);
+      notify('Could not reschedule', e.message);
+      invalidate(`/pros/${id}`);
     } finally {
       setBusy(false);
     }
@@ -110,7 +100,7 @@ export default function TherapistBooking() {
       {!pro.verified && (
         <Row style={{ marginTop: 12, backgroundColor: colors.tanSoft, padding: 10, borderRadius: 10 }}>
           <Ionicons name="information-circle-outline" size={18} color={colors.tan} />
-          <Text style={[styles.muted, { flex: 1 }]}>This professional's license is not yet verified.</Text>
+          <Text style={[styles.muted, { flex: 1 }]}>This professional’s license is not yet verified.</Text>
         </Row>
       )}
 
@@ -141,17 +131,16 @@ export default function TherapistBooking() {
         </Row>
       )}
 
-      <SectionTitle>{`Reviews${proReviews.length ? ` (${proReviews.length})` : ''}`}</SectionTitle>
+      <SectionTitle>{`Reviews${pro.reviews ? ` (${pro.reviews})` : ''}`}</SectionTitle>
       {proReviews.length === 0 ? (
         <Text style={styles.muted}>No written reviews yet.</Text>
       ) : (
         <View style={{ gap: 10 }}>
           {proReviews.slice(0, 3).map((r) => {
-            const author = users.find((u) => u.id === r.clientId);
             return (
               <Card key={r.id} style={{ padding: 14 }}>
                 <Row style={{ justifyContent: 'space-between' }}>
-                  <Text style={[styles.body, { fontWeight: '600' }]}>{r.anonymous || !author ? 'Verified client' : author.name}</Text>
+                  <Text style={[styles.body, { fontWeight: '600' }]}>{r.by === 'Anonymous' ? 'Verified client' : r.by}</Text>
                   <Text style={[styles.muted, { fontSize: 12 }]}>{shortDate(dateKey(new Date(r.createdAt)))}</Text>
                 </Row>
                 <View style={{ marginTop: 4 }}><Stars value={r.rating} size={14} center={false} /></View>

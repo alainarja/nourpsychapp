@@ -1,11 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { useProData } from '../../components/pro/useProData';
-import { Button, Card, ChipGroup, EmptyState, Header, Input, Rating, Row, Screen, styles } from '../../components/ui';
-import { db, useCollection } from '../../db/db';
+import { api, useApi, useInvalidate } from '../../api/hooks';
+import { useAuth } from '../../context/AuthContext';
+import { Button, Card, ChipGroup, EmptyState, Header, Input, QueryView, Rating, Row, Screen, styles } from '../../components/ui';
 import { colors, radius } from '../../theme';
-import { notifyAdmins } from '../../utils/admins';
 import { notify } from '../../utils/alert';
 
 const REPORT_REASONS = ['Fake or not a real client', 'Contains private information', 'Abusive or offensive', 'Other'].map((r) => ({ value: r, label: r }));
@@ -19,34 +18,40 @@ function Stars({ value }) {
 }
 
 export default function Reviews() {
-  const { me, user, usersById } = useProData();
-  const { data: reviews } = useCollection('reviews');
-  const { data: reports } = useCollection('reports');
+  const { user } = useAuth();
+  const invalidate = useInvalidate();
+  const q = useApi('/pro/reviews?limit=50');
   const [replying, setReplying] = useState(null);
   const [reply, setReply] = useState('');
   const [reporting, setReporting] = useState(null);
   const [reason, setReason] = useState(null);
 
-  const mine = useMemo(
-    () => reviews.filter((r) => r.proId === me).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [reviews, me],
-  );
-  const reported = useMemo(() => new Set(reports.filter((r) => r.reporterId === me).map((r) => r.targetId)), [reports, me]);
+  const mine = useMemo(() => q.data?.items ?? [], [q.data]);
+  const reported = useMemo(() => new Set(mine.filter((r) => r.reported).map((r) => r.id)), [mine]);
 
   const distribution = [5, 4, 3, 2, 1].map((star) => ({ star, count: mine.filter((r) => r.rating === star).length }));
   const maxCount = Math.max(1, ...distribution.map((d) => d.count));
 
   const saveReply = async (r) => {
     if (!reply.trim()) return;
-    await db.update('reviews', r.id, { reply: reply.trim(), replyAt: new Date().toISOString() });
-    setReplying(null);
-    setReply('');
+    try {
+      await api('PUT', `/pro/reviews/${r.id}/reply`, { reply: reply.trim() });
+      setReplying(null);
+      setReply('');
+      invalidate('/pro/reviews');
+    } catch (e) {
+      notify('Couldn’t save the reply', e.message);
+    }
   };
 
   const submitReport = async (r) => {
     if (!reason) return;
-    await db.insert('reports', { type: 'review', targetId: r.id, reason, status: 'open', reporterId: me });
-    await notifyAdmins({ title: 'Review reported', body: `${user.name} reported a review: ${reason}`, type: 'system', link: '/admin/reports' });
+    try {
+      await api('POST', '/reports', { type: 'review', targetId: r.id, reason });
+    } catch (e) {
+      if (e.status !== 409) return notify('Couldn’t send the report', e.message);
+    }
+    invalidate('/pro/reviews');
     setReporting(null);
     setReason(null);
     notify('Report sent', 'Our team will review it. The review stays visible until a decision is made.');
@@ -79,12 +84,12 @@ export default function Reviews() {
         </Text>
       </Card>
 
-      {mine.length === 0 ? (
+      {q.isLoading || q.error ? <QueryView query={q} /> : mine.length === 0 ? (
         <EmptyState icon="star-outline" title="No reviews yet" message="Clients can leave a review after a completed session." />
       ) : mine.map((r) => (
         <Card key={r.id} style={{ marginBottom: 12 }}>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Text style={[styles.body, { fontWeight: '700' }]}>{r.anonymous ? 'Verified client' : usersById[r.clientId]?.name ?? 'Client'}</Text>
+            <Text style={[styles.body, { fontWeight: '700' }]}>{r.by}</Text>
             <Text style={styles.muted}>{new Date(r.createdAt).toLocaleDateString()}</Text>
           </Row>
           <View style={{ marginVertical: 6 }}><Stars value={r.rating} /></View>

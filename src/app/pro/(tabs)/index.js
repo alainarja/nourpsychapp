@@ -1,28 +1,19 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { MessagesButton, NotificationBell } from '../../../components/NotificationBell';
-import { inMonth, money, orderRevenue, sessionRevenue, useProData } from '../../../components/pro/useProData';
-import { Avatar, Badge, Card, MenuRow, Row, Screen, SectionTitle, StatCard, styles } from '../../../components/ui';
-import { apptDateTime } from '../../../db/actions';
+import { money } from '../../../components/pro/money';
+import { Avatar, Badge, Card, Loading, MenuRow, Row, Screen, SectionTitle, StatCard, styles } from '../../../components/ui';
+import { useApi } from '../../../api/hooks';
+import { useAuth } from '../../../context/AuthContext';
 import { colors, fonts } from '../../../theme';
-import { addDays, greeting, startOfWeek, timeLabel, todayKey } from '../../../utils/date';
+import { greeting, timeLabel } from '../../../utils/date';
 
 export default function ProHome() {
-  const { user, usersById, liveAppts, clients, myOrders } = useProData();
-
-  const stats = useMemo(() => {
-    const ws = startOfWeek();
-    const we = addDays(ws, 7);
-    const thisMonth = inMonth(0);
-    return {
-      active: clients.filter((c) => c.active).length,
-      week: liveAppts.filter((a) => { const d = apptDateTime(a); return d >= ws && d < we; }).length,
-      earnings: sessionRevenue(liveAppts, thisMonth) + orderRevenue(myOrders, thisMonth),
-      today: liveAppts.filter((a) => a.date === todayKey()),
-    };
-  }, [clients, liveAppts, myOrders]);
+  const { user } = useAuth();
+  const q = useApi('/pro/dashboard');
+  const d = q.data;
+  const today = d?.today ?? [];
 
   if (!user) return null;
 
@@ -45,22 +36,22 @@ export default function ProHome() {
       {!user.verified && <VerificationBanner status={user.verificationStatus} note={user.verificationNote} />}
 
       <Row gap={10}>
-        <StatCard value={stats.active} label="Clients" />
-        <StatCard value={stats.week} label="Sessions This Week" />
-        <StatCard value={money(stats.earnings)} label="Earnings This Month" />
+        <StatCard value={d ? d.activeClients : '–'} label="Clients" />
+        <StatCard value={d ? d.sessionsThisWeek : '–'} label="Sessions This Week" />
+        <StatCard value={d ? money(d.bookedThisMonth) : '–'} label="Booked This Month" />
       </Row>
 
-      <SectionTitle action="Calendar" onAction={() => router.push('/pro/calendar')}>Today's sessions</SectionTitle>
+      <SectionTitle action="Calendar" onAction={() => router.push('/pro/calendar')}>Today’s sessions</SectionTitle>
       <Card style={{ paddingVertical: 6 }}>
-        {stats.today.length === 0 ? (
+        {q.isLoading ? <Loading style={{ paddingVertical: 16 }} /> : today.length === 0 ? (
           <Text style={[styles.muted, { paddingVertical: 10 }]}>No sessions today. Enjoy the breathing room.</Text>
         ) : (
-          stats.today.map((a) => (
-            <Pressable key={a.id} onPress={() => router.push(`/pro/client/${a.clientId}`)}>
+          today.map((a) => (
+            <Pressable key={a.id} onPress={() => router.push(`/pro/client/${a.client.id}`)}>
               <Row style={{ paddingVertical: 10 }} gap={12}>
                 <Text style={{ width: 72, fontWeight: '700', color: colors.primary }}>{timeLabel(a.time)}</Text>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.body, { fontWeight: '600' }]}>{usersById[a.clientId]?.name ?? 'Client'}</Text>
+                  <Text style={[styles.body, { fontWeight: '600' }]}>{a.client.name}</Text>
                   <Text style={styles.muted}>{a.type}</Text>
                 </View>
                 <Badge label={a.status === 'completed' ? 'Done' : a.mode === 'online' ? 'Online' : 'In-person'} tone={a.status === 'completed' ? 'success' : 'primary'} />
@@ -99,7 +90,7 @@ function VerificationBanner({ status, note }) {
           <View style={{ flex: 1 }}>
             <Text style={[styles.body, { fontWeight: '700', fontSize: 14 }]}>{b.title}</Text>
             <Text style={[styles.muted, { color: colors.text }]}>{status === 'rejected' && note ? note : b.body}</Text>
-            <Text style={[styles.muted, { marginTop: 2 }]}>Your profile is hidden from clients until verified (offline demo still shows it).</Text>
+            <Text style={[styles.muted, { marginTop: 2 }]}>Your profile is hidden from clients until verified.</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={b.tone} />
         </Row>

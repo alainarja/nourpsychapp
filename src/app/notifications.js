@@ -2,10 +2,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { Redirect, router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Button, Card, EmptyState, Header, Row, Screen, Segmented, styles } from '../components/ui';
+import { Button, Card, EmptyState, Header, QueryView, Row, Screen, Segmented, styles } from '../components/ui';
 import { onboardingRoute, useAuth } from '../context/AuthContext';
-import { markAllNotificationsRead, markNotificationRead } from '../db/actions';
-import { useCollection } from '../db/db';
+import { api, useApi, useInvalidate } from '../api/hooks';
 import { useI18n } from '../i18n';
 import { colors } from '../theme';
 import { relativeTime } from '../utils/relativeTime';
@@ -25,22 +24,24 @@ const TYPE_ICON = {
 export default function Notifications() {
   const { user } = useAuth();
   const { t } = useI18n();
-  const { data } = useCollection('notifications');
+  const invalidate = useInvalidate();
+  const q = useApi(user ? '/me/notifications?limit=50' : null);
   const [filter, setFilter] = useState('all');
 
-  const mine = useMemo(
-    () => (user ? data.filter((n) => n.userId === user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : []),
-    [data, user],
-  );
-  const unreadCount = mine.filter((n) => !n.read).length;
+  const mine = useMemo(() => q.data?.items ?? [], [q.data]);
+  const unreadCount = q.data?.unread ?? 0;
   const shown = filter === 'unread' ? mine.filter((n) => !n.read) : mine;
 
   const gate = onboardingRoute(user);
   if (gate) return <Redirect href={gate} />;
 
   const open = async (n) => {
-    if (!n.read) await markNotificationRead(n.id);
-    if (n.link) router.push(n.link);
+    if (!n.read) {
+      await api('POST', `/me/notifications/${n.id}/read`).catch(() => {});
+      invalidate('/me/notifications');
+    }
+    // Links are written by the server for the app; admin-portal links aren't app routes.
+    if (n.link && !n.link.startsWith('/admin')) router.push(n.link);
   };
 
   return (
@@ -60,10 +61,10 @@ export default function Notifications() {
         options={[{ value: 'all', label: t('notifs.all') }, { value: 'unread', label: `${t('notifs.unread')}${unreadCount ? ` (${unreadCount})` : ''}` }]}
       />
       {unreadCount > 0 && (
-        <Button small variant="ghost" title={t('notifs.markAll')} style={{ alignSelf: 'flex-end', marginTop: 6 }} onPress={() => markAllNotificationsRead(user.id)} />
+        <Button small variant="ghost" title={t('notifs.markAll')} style={{ alignSelf: 'flex-end', marginTop: 6 }} onPress={async () => { await api('POST', '/me/notifications/read-all').catch(() => {}); invalidate('/me/notifications'); }} />
       )}
 
-      {shown.length === 0 ? (
+      {q.isLoading || q.error ? <QueryView query={q} /> : shown.length === 0 ? (
         <EmptyState icon="notifications-off-outline" title={t('notifs.empty')} message={t('notifs.emptyMsg')} />
       ) : (
         <View style={{ gap: 10, marginTop: 10 }}>

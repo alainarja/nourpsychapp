@@ -18,7 +18,7 @@ export default function Welcome() {
         <View style={{ gap: 10 }}>
           <Button title={t('welcome.client')} icon="person-outline" onPress={() => router.push({ pathname: '/sign-up', params: { role: 'client' } })} style={{ borderRadius: 999 }} />
           <Button title={t('welcome.pro')} icon="medkit-outline" variant="secondary" onPress={() => router.push('/pro-welcome')} style={{ borderRadius: 999 }} />
-          <Button title={t('welcome.org')} icon="business-outline" variant="secondary" onPress={() => router.push({ pathname: '/sign-up', params: { role: 'org' } })} style={{ borderRadius: 999 }} />
+          <Button title={t('welcome.org')} icon="business-outline" variant="secondary" onPress={() => router.push({ pathname: '/setup-code', params: { role: 'org' } })} style={{ borderRadius: 999 }} />
         </View>
         <Pressable onPress={() => router.push('/sign-in')} hitSlop={8}>
           <Text style={[styles.muted, { textAlign: 'center' }]}>

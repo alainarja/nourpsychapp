@@ -3,8 +3,6 @@ import { Text, View } from 'react-native';
 import { MessagesButton, NotificationBell } from '../../../components/NotificationBell';
 import { Avatar, Badge, Card, Header, MenuRow, Rating, Row, Screen, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
-import { db } from '../../../db/db';
-import { seedIfNeeded } from '../../../db/seed';
 import { LANGUAGES, useI18n } from '../../../i18n';
 import { comingSoon, confirm } from '../../../utils/alert';
 
@@ -27,13 +25,6 @@ export default function More() {
     await signOut();
     router.replace('/welcome');
   }, t('common.signOut'));
-
-  const resetDemo = () => confirm('Reset demo data?', 'All local data on this device will be erased and the demo data restored.', async () => {
-    await signOut();
-    await db.reset();
-    await seedIfNeeded();
-    router.replace('/welcome');
-  }, 'Reset', true);
 
   return (
     <Screen>
@@ -73,7 +64,6 @@ export default function More() {
       </Card>
 
       <Card style={{ marginTop: 16, paddingVertical: 4 }}>
-        <MenuRow icon="refresh-outline" title="Reset demo data" onPress={resetDemo} />
         <MenuRow icon="log-out-outline" title={t('common.signOut')} danger onPress={logout} />
       </Card>
     </Screen>

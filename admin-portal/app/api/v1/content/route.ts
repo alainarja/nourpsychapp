@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { connection } from 'next/server';
+import { corsHeaders, withCors } from '@/lib/api/router';
 import { getDb } from '@/lib/db/client';
 import { appContent } from '@/lib/services/content';
 
@@ -8,6 +9,14 @@ import { appContent } from '@/lib/services/content';
 // Mirror rules, crisis lines for the country, matching vocabulary and checkout settings.
 // Public (no personal data), so the app can load it before sign-in. Supports If-None-Match.
 export async function GET(request: Request) {
+  return withCors(request, await handle(request));
+}
+
+export async function OPTIONS(request: Request) {
+  return new Response(null, { status: 204, headers: corsHeaders(request) });
+}
+
+async function handle(request: Request) {
   await connection();
   const url = new URL(request.url);
   const country = url.searchParams.get('country')?.slice(0, 2) || undefined;

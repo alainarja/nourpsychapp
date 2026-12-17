@@ -17,6 +17,11 @@ api.user('POST', '/me/moods', async ({ req, db, user }) => {
   const body = await parse(req, z.strictObject({ mood: z.enum(['good', 'calm', 'stressed', 'anxious', 'sad']), note: z.string().max(1000).default('') }));
   return Response.json(await repository(db, 'moods').create({ userId: user._id, ...body }), { status: 201 });
 }, ['client']);
+api.user('PATCH', '/me/moods/:id', async ({ req, db, user, params }) => {
+  const body = await parse(req, z.strictObject({ mood: z.enum(['good', 'calm', 'stressed', 'anxious', 'sad']), note: z.string().max(1000) }).partial());
+  if (!(await own(db, 'moods', params.id, user._id))) throw notFound();
+  return repository(db, 'moods').update(params.id, body).catch(asServiceError);
+}, ['client']);
 api.user('DELETE', '/me/moods/:id', async ({ db, user, params }) => {
   if (!(await own(db, 'moods', params.id, user._id))) throw notFound();
   await repository(db, 'moods').remove(params.id);
@@ -85,10 +90,24 @@ api.user('POST', '/me/assessments', async ({ req, db, user }) => {
 api.user('GET', '/me/mirror', async ({ db, user, url }) => pageOf(db, 'chats', { userId: user._id }, url), ['client']);
 api.user('POST', '/me/mirror', async ({ req, db, user }) => {
   const body = await parse(req, z.strictObject({ text: z.string().trim().min(1).max(2000) }));
+  const [lastAi] = await db.collection<StoredDoc>('chats').find({ userId: user._id, from: 'ai' }).sort({ createdAt: -1 }).limit(1).toArray();
   const mine = await repository(db, 'chats').create({ userId: user._id, from: 'user', text: body.text });
-  const r = await mirrorReply(db, body.text, String(user.name).split(' ')[0]);
-  const reply = await repository(db, 'chats').create({ userId: user._id, from: 'ai', text: r.text, ...(r.crisis ? { crisis: true } : {}) });
-  return Response.json({ message: mine, reply }, { status: 201 });
+  let r: { text: string; crisis?: boolean; asksGoal?: boolean } = await mirrorReply(db, body.text, String(user.name).split(' ')[0]);
+  let goal = null;
+  // Goal-setting turn: Mirror asks for a goal, and the next message becomes a goal in My Journey.
+  if (!r.crisis && lastAi?.asksGoal) {
+    goal = await repository(db, 'goals').create({ userId: user._id, title: body.text.slice(0, 200), done: false });
+    r = { text: `Wonderful — I've added "${body.text}" to your goals in My Journey. 🎯\n\nWhat's one tiny first step you could take toward it this week?` };
+  } else if (!r.crisis && /(goal|intention|want to (start|change|improve))/i.test(body.text)) {
+    r = { text: 'Setting a goal is a great step. Try making it specific and small enough to start this week — for example "walk for 10 minutes after lunch, 3 times this week".\n\nWhat goal would you like to set?', asksGoal: true };
+  }
+  const reply = await repository(db, 'chats').create({ userId: user._id, from: 'ai', text: r.text, ...(r.crisis ? { crisis: true } : {}), ...(r.asksGoal ? { asksGoal: true } : {}) });
+  return Response.json({ message: mine, reply, goal }, { status: 201 });
+}, ['client']);
+
+api.user('DELETE', '/me/mirror', async ({ db, user }) => {
+  const r = await db.collection('chats').deleteMany({ userId: user._id });
+  return { deleted: r.deletedCount };
 }, ['client']);
 
 // ── Medications prescribed to me, adherence and reminders ──
@@ -96,14 +115,18 @@ api.user('GET', '/me/medications', async ({ db, user }) => {
   const today = todayKey();
   const meds = await db.collection<StoredDoc>('medications').find({ clientId: user._id }).sort({ status: 1, createdAt: -1 }).limit(50).toArray();
   const ids = meds.map((m) => m._id);
-  const [logs, reminders] = await Promise.all([
+  const [logs, reminders, prescribers] = await Promise.all([
     db.collection<StoredDoc>('medLogs').find({ userId: user._id, medicationId: { $in: ids }, date: { $gte: new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10) } }).toArray(),
     db.collection<StoredDoc>('medReminders').find({ userId: user._id, medicationId: { $in: ids } }).toArray(),
+    db.collection<StoredDoc>('users').find({ _id: { $in: meds.map((m) => String(m.proId)) } }, { projection: { name: 1, title: 1 } }).toArray(),
   ]);
+  const byPro = Object.fromEntries(prescribers.map((p) => [p._id, { id: p._id, name: p.name, title: p.title }]));
   return {
     items: meds.map((m) => ({
       ...toApi(m),
+      prescriber: byPro[String(m.proId)] ?? null,
       takenToday: logs.some((l) => l.medicationId === m._id && l.date === today),
+      takenDates: logs.filter((l) => l.medicationId === m._id).map((l) => l.date).sort(), // last 30 days
       daysTakenLast30: logs.filter((l) => l.medicationId === m._id).length,
       reminder: toApi(reminders.find((r) => r.medicationId === m._id) ?? null),
     })),

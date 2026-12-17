@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo } from 'react';
 import { Text, View } from 'react-native';
-import { inMonth, money, orderRevenue, useProData } from '../../components/pro/useProData';
-import { Card, Header, Rating, Row, Screen, SectionTitle, StatCard, styles } from '../../components/ui';
-import { apptDateTime } from '../../db/actions';
+import { useApi } from '../../api/hooks';
+import { money } from '../../components/pro/money';
+import { Card, Header, QueryView, Rating, Row, Screen, SectionTitle, StatCard, styles } from '../../components/ui';
 import { colors, radius } from '../../theme';
 import { MONTHS } from '../../utils/date';
 
@@ -15,32 +14,24 @@ const TIPS = [
 ];
 
 export default function Growth() {
-  const { user, myAppts, clients, myOrders } = useProData();
-
-  const data = useMemo(() => {
-    const now = new Date();
-    const months = Array.from({ length: 6 }, (_, i) => {
-      const offset = i - 5;
-      const range = inMonth(offset);
-      const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-      return { label: MONTHS[d.getMonth()].slice(0, 3), count: myAppts.filter((a) => a.status !== 'cancelled' && range(apptDateTime(a))).length };
-    });
-    const thisMonth = inMonth(0);
-    const newClients = clients.filter((c) => c.appointments[0] && thisMonth(apptDateTime(c.appointments[0]))).length;
-    const cancelled = myAppts.filter((a) => a.status === 'cancelled').length;
-    return {
-      months,
-      max: Math.max(1, ...months.map((m) => m.count)),
-      newClients,
-      sales: myOrders.length,
-      revenue: orderRevenue(myOrders),
-      cancelRate: myAppts.length ? Math.round((cancelled / myAppts.length) * 100) : 0,
-    };
-  }, [myAppts, clients, myOrders]);
+  const q = useApi('/pro/growth');
+  const g = q.data;
+  const months = (g?.months ?? []).map((m) => ({ label: MONTHS[Number(m.month.slice(5, 7)) - 1].slice(0, 3), count: m.sessions }));
+  const data = g && {
+    months,
+    max: Math.max(1, ...months.map((m) => m.count)),
+    newClients: g.newClientsThisMonth,
+    sales: g.sales,
+    revenue: g.salesRevenue,
+    cancelRate: g.cancellationRate,
+  };
 
   return (
     <Screen>
       <Header title="Practice Growth" subtitle="Analytics and visibility." back />
+      <QueryView query={q}>
+      {data && (
+      <>
       <Row gap={10}>
         <StatCard value={data.newClients} label="New clients this month" />
         <StatCard value={`${data.cancelRate}%`} label="Cancellation rate" />
@@ -65,9 +56,12 @@ export default function Growth() {
 
       <SectionTitle>Reputation</SectionTitle>
       <Card>
-        <Rating value={user?.rating} count={user?.reviews} size={16} />
-        <Text style={[styles.muted, { marginTop: 6 }]}>Client reviews after sessions arrive with the backend.</Text>
+        <Rating value={g.rating} count={g.reviews} size={16} />
+        <Text style={[styles.muted, { marginTop: 6 }]}>Clients can review a session once you mark it completed.</Text>
       </Card>
+      </>
+      )}
+      </QueryView>
 
       <SectionTitle>Boost your visibility</SectionTitle>
       <Card>

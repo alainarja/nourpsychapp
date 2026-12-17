@@ -5,22 +5,25 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Row, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
-import { QUICK_PROMPTS, reply } from '../../../data/mirror';
-import { db, useCollection } from '../../../db/db';
+import { QUICK_PROMPTS } from '../../../data/mirror';
+import { api, useApi, useInvalidate } from '../../../api/hooks';
 import { colors, radius } from '../../../theme';
-import { confirm } from '../../../utils/alert';
+import { confirm, notify } from '../../../utils/alert';
 
 export default function Mirror() {
   const { user } = useAuth();
-  const { data: chats } = useCollection('chats');
+  const invalidate = useInvalidate();
+  const q = useApi('/me/mirror?limit=50');
   const [text, setText] = useState('');
   const [typing, setTyping] = useState(false);
+  const [pending, setPending] = useState(null); // the message being sent, shown right away
   const scrollRef = useRef(null);
 
-  const messages = useMemo(
-    () => chats.filter((c) => c.userId === user.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    [chats, user.id],
-  );
+  // The API returns newest first.
+  const messages = useMemo(() => {
+    const list = [...(q.data?.items ?? [])].reverse();
+    return pending ? [...list, pending] : list;
+  }, [q.data, pending]);
 
   useEffect(() => {
     const t = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
@@ -31,20 +34,25 @@ export default function Mirror() {
     const msg = raw.trim();
     if (!msg || typing) return;
     setText('');
-    const lastAi = [...messages].reverse().find((m) => m.from === 'ai');
-    await db.insert('chats', { userId: user.id, from: 'user', text: msg });
+    setPending({ id: 'pending', from: 'user', text: msg });
     setTyping(true);
-    setTimeout(async () => {
-      const r = reply(msg, { name: user.name.split(' ')[0], awaitingGoal: !!lastAi?.asksGoal });
-      if (r.goal) await db.insert('goals', { userId: user.id, title: r.goal, done: false });
-      await db.insert('chats', { userId: user.id, from: 'ai', text: r.text, crisis: !!r.crisis, asksGoal: !!r.asksGoal });
+    try {
+      const r = await api('POST', '/me/mirror', { text: msg });
+      if (r.goal) invalidate('/me/goals', '/me/journey');
+      await invalidate('/me/mirror');
+    } catch (e) {
+      setText(msg);
+      notify('Message not sent', e.message);
+    } finally {
+      setPending(null);
       setTyping(false);
-    }, 600);
+    }
   };
 
   const clear = () =>
-    confirm('Clear conversation?', 'This removes your Mirror chat history from this device.', async () => {
-      for (const m of messages) await db.remove('chats', m.id);
+    confirm('Clear conversation?', 'This permanently deletes your Mirror chat history.', async () => {
+      await api('DELETE', '/me/mirror').catch((e) => notify('Couldn’t clear', e.message));
+      invalidate('/me/mirror');
     }, 'Clear', true);
 
   const intro = `Hi ${user.name.split(' ')[0]},\n\nI'm here to support you. You can talk about anything — your feelings, thoughts, challenges or goals. What would you like to explore today?`;

@@ -31,7 +31,9 @@ const PRO_DEFAULTS = {
   availability: { 0: [], 1: ['10:00', '11:00', '14:00', '15:00'], 2: ['10:00', '11:00', '14:00', '15:00'], 3: ['10:00', '11:00', '14:00', '15:00'], 4: ['10:00', '11:00', '14:00', '15:00'], 5: [], 6: [] },
 };
 
-export type SignUpInput = { name: string; email: string; password: string; role: 'client' | 'pro'; proType?: 'psychologist' | 'psychiatrist'; phone?: string };
+export type SignUpInput = {
+  name: string; email: string; password: string; role: 'client' | 'pro'; proType?: 'psychologist' | 'psychiatrist'; phone?: string; title?: string; license?: string;
+};
 
 export async function signUp(db: Db, input: SignUpInput, userAgent: string | null = null) {
   const email = norm(input.email);
@@ -39,7 +41,10 @@ export async function signUp(db: Db, input: SignUpInput, userAgent: string | nul
   if (pwErr) throw new ApiError(400, pwErr, { password: pwErr });
   if (await users(db).countDocuments({ email })) throw new ApiError(409, 'An account with this email already exists.', { email: 'Already registered' });
   const values: Record<string, unknown> = {
-    ...(input.role === 'pro' ? { ...PRO_DEFAULTS, proType: input.proType ?? 'psychologist' } : {}),
+    ...(input.role === 'pro' ? {
+      ...PRO_DEFAULTS, proType: input.proType ?? 'psychologist', title: input.title || (input.proType === 'psychiatrist' ? 'Psychiatrist' : 'Clinical Psychologist'),
+      ...(input.license ? { license: input.license } : {}),
+    } : {}),
     role: input.role, name: input.name.trim(), email, password: await hashPassword(input.password),
     emailVerified: false, consentedAt: null, ...(input.phone ? { phone: input.phone } : {}),
   };

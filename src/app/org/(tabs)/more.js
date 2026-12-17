@@ -3,8 +3,6 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Avatar, Button, Card, Header, Input, MenuRow, Row, Screen, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
-import { db } from '../../../db/db';
-import { seedIfNeeded } from '../../../db/seed';
 import { colors } from '../../../theme';
 import { confirm, notify } from '../../../utils/alert';
 
@@ -23,22 +21,19 @@ export default function OrgMore() {
 
   const save = async () => {
     if (!form.name.trim()) return setError('Organization name is required.');
-    await updateProfile({ name: form.name.trim(), contactName: form.contactName.trim() });
-    setEditing(false);
-    notify('Profile saved');
+    try {
+      await updateProfile({ name: form.name.trim(), ...(form.contactName.trim() ? { contactName: form.contactName.trim() } : {}) });
+      setEditing(false);
+      notify('Profile saved');
+    } catch (e) {
+      setError(e.message);
+    }
   };
 
   const doSignOut = () => confirm('Sign out?', 'You can sign back in anytime.', async () => {
     await signOut();
     router.replace('/welcome');
   }, 'Sign out');
-
-  const resetDemo = () => confirm('Reset demo data?', 'All offline data returns to the original demo state.', async () => {
-    await signOut();
-    await db.reset();
-    await seedIfNeeded();
-    router.replace('/welcome');
-  }, 'Reset', true);
 
   return (
     <Screen>
@@ -71,7 +66,6 @@ export default function OrgMore() {
         <MenuRow icon="call-outline" title="Crisis resources for your team" subtitle="Share helplines with employees" onPress={() => router.push('/crisis')} />
       </Card>
       <Card style={{ marginTop: 14, paddingVertical: 4 }}>
-        <MenuRow icon="refresh-outline" title="Reset demo data" subtitle="Restore the original offline demo" onPress={resetDemo} />
         <MenuRow icon="log-out-outline" title="Sign out" danger onPress={doSignOut} />
       </Card>
     </Screen>

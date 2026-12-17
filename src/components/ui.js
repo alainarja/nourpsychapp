@@ -266,6 +266,28 @@ export function EmptyState({ icon = 'leaf-outline', title, message, action, onAc
   );
 }
 
+// Shown while a screen's data loads from the server.
+export function Loading({ style }) {
+  return (
+    <View style={[{ paddingVertical: 40, alignItems: 'center' }, style]}>
+      <ActivityIndicator color={colors.primary} />
+    </View>
+  );
+}
+
+// Shown when a request failed (offline, server down…), with a retry.
+export function ErrorState({ error, onRetry }) {
+  return <EmptyState icon="cloud-offline-outline" title="Couldn’t load this" message={error?.message} action={onRetry ? 'Try again' : undefined} onAction={onRetry} />;
+}
+
+// Loading / error / empty / content, for a screen section backed by useApi.
+export function QueryView({ query, empty, children }) {
+  if (query.isLoading) return <Loading />;
+  if (query.error) return <ErrorState error={query.error} onRetry={query.refetch} />;
+  if (empty) return empty;
+  return children;
+}
+
 const COVER_ICON = { guide: 'book-outline', worksheets: 'document-text-outline', cards: 'albums-outline', planner: 'calendar-clear-outline', live: 'videocam-outline', recorded: 'play-circle-outline' };
 
 // Product cover art (no images offline): a navy-and-cream "book" for resources, a navy card for workshops.

@@ -37,23 +37,39 @@ api.user('GET', '/pros', async ({ db, user, url }) => {
 
 api.user('GET', '/pros/:id', async ({ db, user, params }) => {
   const pro = await requireBookablePro(db, params.id);
-  const [reviews, fav, network] = await Promise.all([
+  const [reviews, fav, network, together] = await Promise.all([
     db.collection<StoredDoc>('reviews').find({ proId: pro._id, hidden: { $ne: true } }).sort({ createdAt: -1 }).limit(10).toArray(),
     db.collection('favorites').countDocuments({ userId: user._id, proId: pro._id }),
     employerNetwork(db, user),
+    appts(db).countDocuments({ proId: pro._id, clientId: user._id, status: { $in: ['booked', 'completed'] } }),
   ]);
   const names = await nameMap(db, reviews.filter((r) => !r.anonymous).map((r) => String(r.clientId)));
   return {
     pro: { ...publicPro(pro), coveredByEmployer: network.includes(pro._id) },
     reviews: reviews.map((r) => ({ id: r._id, rating: r.rating, text: r.text, reply: r.reply, createdAt: r.createdAt, by: r.anonymous ? 'Anonymous' : firstName(names[String(r.clientId)]) })),
     isFavorite: fav > 0,
+    canMessage: together > 0,
   };
 }, ['client', 'org']);
 
+// ?date=YYYY-MM-DD → { date, slots }   or   ?from=YYYY-MM-DD&days=N (≤ 31) → { days: { date: slots } }
 api.user('GET', '/pros/:id/slots', async ({ db, params, url }) => {
+  const pro = await requireBookablePro(db, params.id);
+  const days = Number(url.searchParams.get('days'));
+  if (days) {
+    const from = dateKey.safeParse(url.searchParams.get('from') ?? todayKey());
+    if (!from.success || !(days >= 1 && days <= 31)) throw new ApiError(400, 'Send ?from=YYYY-MM-DD&days=1..31', { days: 'Invalid' });
+    const out: Record<string, string[]> = {};
+    for (let i = 0; i < days; i++) {
+      const d = new Date(`${from.data}T12:00:00`);
+      d.setDate(d.getDate() + i);
+      const key = todayKey(d);
+      out[key] = await freeSlots(db, pro, key);
+    }
+    return { days: out, modes: pro.sessionTypes };
+  }
   const date = dateKey.safeParse(url.searchParams.get('date'));
   if (!date.success) throw new ApiError(400, 'Send ?date=YYYY-MM-DD', { date: 'Required' });
-  const pro = await requireBookablePro(db, params.id);
   return { date: date.data, slots: await freeSlots(db, pro, date.data), modes: pro.sessionTypes };
 }, ['client']);
 
@@ -105,7 +121,11 @@ async function myAppointment(db: import('mongodb').Db, user: ApiUser, id: string
   return a;
 }
 
-api.user('GET', '/appointments/:id', async ({ db, user, params }) => sessionView(db, await myAppointment(db, user, params.id), user), ['client', 'pro']);
+api.user('GET', '/appointments/:id', async ({ db, user, params }) => {
+  const a = await myAppointment(db, user, params.id);
+  const review = await db.collection<StoredDoc>('reviews').findOne({ appointmentId: a._id });
+  return { ...(await sessionView(db, a, user)), review: review ? toApi(review) : null };
+}, ['client', 'pro']);
 
 // Employer coverage: the client's org pays when the therapist is in its network and sessions remain.
 async function employerNetwork(db: import('mongodb').Db, user: ApiUser) {
@@ -229,7 +249,15 @@ api.user('GET', '/pro/reviews', async ({ db, user, url }) => {
     id: r._id, rating: r.rating, text: r.text, reply: r.reply, replyAt: r.replyAt, createdAt: r.createdAt, hidden: !!r.hidden, anonymous: r.anonymous,
     clientId: r.anonymous ? undefined : r.clientId,
   }));
-  return { ...page, rating: user.rating, reviews: user.reviews };
+  const ids = page.items.map((r) => r.id);
+  const [people, reports] = await Promise.all([
+    users(db).find({ _id: { $in: page.items.map((r) => String(r.clientId ?? '')).filter(Boolean) } }, { projection: { name: 1 } }).toArray(),
+    db.collection<StoredDoc>('reports').find({ reporterId: user._id, targetId: { $in: ids }, status: 'open' }, { projection: { targetId: 1 } }).toArray(),
+  ]);
+  const name = Object.fromEntries(people.map((p) => [p._id, p.name]));
+  const reported = new Set(reports.map((r) => r.targetId));
+  const items = page.items.map((r) => ({ ...r, by: r.anonymous ? 'Verified client' : name[String(r.clientId)] ?? 'Client', reported: reported.has(r.id) }));
+  return { ...page, items, rating: user.rating, reviews: user.reviews };
 }, ['pro']);
 
 api.user('PUT', '/pro/reviews/:id/reply', async ({ req, db, user, params }) => {
@@ -271,7 +299,9 @@ api.user('GET', '/messages/:userId', async ({ db, user, params, url }) => {
   const other = await users(db).findOne({ _id: params.userId });
   if (!other) throw notFound();
   const page = await pageOf(db, 'messages', { threadId: threadKey(user._id, other._id) }, url);
-  return { with: contact(other), canReply: !!(await canMessage(db, user, other._id)), ...page };
+  const pair = user.role === 'pro' ? { proId: user._id, clientId: other._id } : { clientId: user._id, proId: other._id };
+  const call = await appts(db).findOne({ ...pair, status: 'booked', mode: 'online', date: todayKey() }, { sort: { time: 1 } });
+  return { with: contact(other), canReply: !!(await canMessage(db, user, other._id)), callToday: call?._id ?? null, ...page };
 }, ['client', 'pro']);
 
 api.user('POST', '/messages/:userId', async ({ req, db, user, params }) => {
@@ -286,6 +316,58 @@ api.user('POST', '/messages/:userId', async ({ req, db, user, params }) => {
 api.user('POST', '/messages/:userId/read', async ({ db, user, params }) => {
   const r = await db.collection('messages').updateMany({ fromId: params.userId, toId: user._id, read: false }, { $set: { read: true } });
   return { updated: r.modifiedCount };
+}, ['client', 'pro']);
+
+// People I can message: the other side of my booked or completed sessions.
+api.user('GET', '/me/contacts', async ({ db, user }) => {
+  const field = user.role === 'pro' ? 'clientId' : 'proId';
+  const ids = await appts(db).distinct(field, { [side(user)]: user._id, status: { $in: ['booked', 'completed'] } });
+  const people = await users(db).find({ _id: { $in: ids.map(String) }, suspended: { $ne: true } }).limit(200).toArray();
+  return { items: people.map(contact).sort((a, b) => String(a!.name).localeCompare(String(b!.name))) };
+}, ['client', 'pro']);
+
+// Receipts. Clients: their sessions and purchases with a price. Therapists ("sales receipts"):
+// completed sessions and marketplace sales. Newest first, at most 50 of each.
+async function receiptRows(db: import('mongodb').Db, user: ApiUser, only?: string) {
+  const isPro = user.role === 'pro';
+  const idFilter = only ? { _id: only } : {};
+  const [sessions, orders] = await Promise.all([
+    appts(db).find(isPro
+      ? { ...idFilter, proId: user._id, status: 'completed', price: { $gt: 0 } }
+      : { ...idFilter, clientId: user._id, status: { $ne: 'cancelled' }, price: { $gt: 0 } }).sort({ date: -1 }).limit(50).toArray(),
+    db.collection<StoredDoc>('orders').find({ ...idFilter, [isPro ? 'sellerId' : 'buyerId']: user._id }).sort({ createdAt: -1 }).limit(50).toArray(),
+  ]);
+  const ids = [...sessions.flatMap((a) => [String(a.proId), String(a.clientId), String((a.payment as { coveredBy?: string } | null)?.coveredBy ?? '')]), ...orders.flatMap((o) => [String(o.sellerId), String(o.buyerId)])];
+  const [people, prods] = await Promise.all([
+    users(db).find({ _id: { $in: ids.filter(Boolean) } }, { projection: { name: 1 } }).toArray(),
+    db.collection<StoredDoc>('products').find({ _id: { $in: orders.map((o) => String(o.productId)) } }, { projection: { title: 1 } }).toArray(),
+  ]);
+  const name = (id: unknown) => people.find((p) => p._id === String(id))?.name ?? 'Unknown';
+  const title = Object.fromEntries(prods.map((p) => [p._id, p.title]));
+  const pay = (t: StoredDoc) => { const s = paymentState(t as never); return { status: s.status, due: s.due, received: s.received, outstanding: s.outstanding, refunded: s.refunded }; };
+  return [
+    ...sessions.map((a) => {
+      const coveredBy = (a.payment as { coveredBy?: string } | null)?.coveredBy ?? null;
+      return {
+        kind: 'session', id: a._id, date: `${a.date}T${a.time}:00`, title: a.type ?? 'Therapy session',
+        session: { date: a.date, time: a.time, mode: a.mode },
+        counterparty: name(isPro ? a.clientId : a.proId), billedTo: name(a.clientId), provider: name(a.proId),
+        price: a.price, coveredBy: coveredBy ? name(coveredBy) : null, pay: pay(a),
+      };
+    }),
+    ...orders.map((o) => ({
+      kind: 'order', id: o._id, date: o.createdAt, title: title[String(o.productId)] ?? 'Marketplace item', session: null,
+      counterparty: name(isPro ? o.buyerId : o.sellerId), billedTo: name(o.buyerId), provider: name(o.sellerId),
+      price: o.price, coveredBy: null, pay: pay(o),
+    })),
+  ].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+
+api.user('GET', '/me/receipts', async ({ db, user }) => ({ items: await receiptRows(db, user) }), ['client', 'pro']);
+api.user('GET', '/me/receipts/:id', async ({ db, user, params }) => {
+  const [r] = await receiptRows(db, user, params.id);
+  if (!r) throw notFound();
+  return r;
 }, ['client', 'pro']);
 
 // ── Reports ─────────────────────────────────────────────────────────────────

@@ -1,45 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Avatar, Card, EmptyState, Header, Row, Screen, SectionTitle, styles } from '../../components/ui';
+import { Avatar, Card, EmptyState, Header, QueryView, Row, Screen, SectionTitle, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
-import { useCollection } from '../../db/db';
+import { useApi } from '../../api/hooks';
 import { colors, radius } from '../../theme';
 import { messageTime } from '../../utils/chat';
 
 export default function Messages() {
   const { user } = useAuth();
-  const { data: messages } = useCollection('messages');
-  const { data: users } = useCollection('users');
-  const { data: appointments } = useCollection('appointments');
   const [picking, setPicking] = useState(false);
-
-  const threads = useMemo(() => {
-    const byOther = new Map();
-    for (const m of messages) {
-      if (m.fromId !== user.id && m.toId !== user.id) continue;
-      const other = m.fromId === user.id ? m.toId : m.fromId;
-      const t = byOther.get(other) ?? { otherId: other, last: m, unread: 0 };
-      if (new Date(m.createdAt) >= new Date(t.last.createdAt)) t.last = m;
-      if (m.toId === user.id && !m.read) t.unread += 1;
-      byOther.set(other, t);
-    }
-    return [...byOther.values()].sort((a, b) => new Date(b.last.createdAt) - new Date(a.last.createdAt));
-  }, [messages, user.id]);
-
-  // People you can message: the other side of any non-cancelled appointment.
-  const contacts = useMemo(() => {
-    const ids = new Set();
-    for (const a of appointments) {
-      if (a.status === 'cancelled') continue;
-      if (a.clientId === user.id) ids.add(a.proId);
-      if (a.proId === user.id) ids.add(a.clientId);
-    }
-    return users.filter((u) => ids.has(u.id)).sort((a, b) => a.name.localeCompare(b.name));
-  }, [appointments, users, user.id]);
-
-  const userOf = (id) => users.find((u) => u.id === id);
+  const threadsQ = useApi('/me/threads', { refetchInterval: 30000 });
+  // People you can message: the other side of your booked or completed sessions.
+  const contactsQ = useApi(picking ? '/me/contacts' : null);
+  const threads = (threadsQ.data?.items ?? []).filter((t) => t.with);
+  const contacts = contactsQ.data?.items ?? [];
 
   return (
     <Screen>
@@ -57,7 +33,7 @@ export default function Messages() {
       <Row style={{ backgroundColor: colors.primarySoft, padding: 12, borderRadius: radius.md, alignItems: 'flex-start' }}>
         <Ionicons name="lock-closed-outline" size={16} color={colors.primary} style={{ marginTop: 2 }} />
         <Text style={[styles.muted, { flex: 1, color: colors.primary }]}>
-          Messages will be end-to-end encrypted once the backend is live.
+          Messages are private between you and {user.role === 'pro' ? 'your client' : 'your therapist'}.
           {user.role === 'client' ? ' Not for emergencies — ' : ''}
           {user.role === 'client' && <Text style={[styles.link, { fontSize: 13 }]} onPress={() => router.push('/crisis')}>Get help now</Text>}
         </Text>
@@ -66,7 +42,7 @@ export default function Messages() {
       {picking && (
         <>
           <SectionTitle>New message</SectionTitle>
-          {contacts.length === 0 ? (
+          {contactsQ.isLoading ? <QueryView query={contactsQ} /> : contacts.length === 0 ? (
             <Text style={styles.muted}>
               {user.role === 'pro' ? 'Clients appear here once they book with you.' : 'You can message a professional after booking a session.'}
             </Text>
@@ -88,15 +64,15 @@ export default function Messages() {
       )}
 
       <SectionTitle>Conversations</SectionTitle>
-      {threads.length === 0 ? (
+      {threadsQ.isLoading || threadsQ.error ? <QueryView query={threadsQ} /> : threads.length === 0 ? (
         <EmptyState icon="chatbubbles-outline" title="No messages yet" message="Start a conversation with someone you have a session with." action="New message" onAction={() => setPicking(true)} />
       ) : (
         <View style={{ gap: 10 }}>
           {threads.map((t) => {
-            const other = userOf(t.otherId);
-            const mine = t.last.fromId === user.id;
+            const other = t.with;
+            const mine = t.last.fromMe;
             return (
-              <Card key={t.otherId} onPress={() => router.push(`/messages/${t.otherId}`)} style={{ paddingVertical: 12 }}>
+              <Card key={other.id} onPress={() => router.push(`/messages/${other.id}`)} style={{ paddingVertical: 12 }}>
                 <Row gap={12}>
                   <Avatar name={other?.name ?? '?'} size={46} />
                   <View style={{ flex: 1 }}>

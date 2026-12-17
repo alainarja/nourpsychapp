@@ -20,8 +20,8 @@ export default function Settings() {
         <MenuRow icon="shield-checkmark-outline" title={t('settings.privacy')} subtitle={t('settings.privacy.sub')} onPress={() => router.push('/settings/privacy')} />
         <MenuRow icon="notifications-outline" title={t('settings.notifications')} subtitle={t('settings.notifications.sub')} onPress={() => router.push('/settings/notifications')} />
         <MenuRow icon="language-outline" title={t('settings.language')} subtitle={LANGUAGES.find((l) => l.value === lang)?.native} onPress={() => router.push('/settings/language')} />
-        {user.role !== 'admin' && (
-          <MenuRow icon="card-outline" title={t('settings.payments')} subtitle={t('settings.payments.sub')} onPress={() => router.push('/settings/payments')} />
+        {user.role !== 'org' && (
+          <MenuRow icon="receipt-outline" title="Receipts" subtitle="Payments are made offline" onPress={() => router.push('/receipts')} />
         )}
       </Card>
       <Card style={{ marginTop: 16, paddingVertical: 4 }}>

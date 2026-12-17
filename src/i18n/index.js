@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { I18nManager, Platform } from 'react-native';
-import { db } from '../db/db';
+import { getPref, setPref } from '../utils/prefs';
 import ar from './ar';
 import en from './en';
 
@@ -28,7 +28,7 @@ export function I18nProvider({ children }) {
   const [lang, setLang] = useState('en');
 
   useEffect(() => {
-    db.getMeta('lang').then((saved) => {
+    getPref('lang').then((saved) => {
       if (saved && DICTS[saved]) {
         setLang(saved);
         applyDirection(LANGUAGES.find((l) => l.value === saved).rtl);
@@ -38,7 +38,7 @@ export function I18nProvider({ children }) {
 
   // Returns true when the app must be restarted for the direction change to show (native only).
   const setLanguage = useCallback(async (next) => {
-    await db.setMeta('lang', next);
+    await setPref('lang', next);
     setLang(next);
     return applyDirection(LANGUAGES.find((l) => l.value === next).rtl);
   }, []);

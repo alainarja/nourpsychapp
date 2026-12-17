@@ -28,19 +28,33 @@ function requirePsychiatrist(pro: ApiUser) {
 // ── Dashboard, calendar, clients ──
 
 api.user('GET', '/pro/dashboard', async ({ db, user }) => {
-  const today = todayKey();
-  const [todays, upcoming, unread, openProducts] = await Promise.all([
-    appts(db).find({ proId: user._id, date: today, status: { $ne: 'cancelled' } }).sort({ time: 1 }).toArray(),
+  const now = new Date();
+  const today = todayKey(now);
+  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()); // Sunday
+  const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 6);
+  const monthStart = todayKey(new Date(now.getFullYear(), now.getMonth(), 1));
+  const monthEnd = todayKey(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+  const activeSince = todayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 60));
+  const live = { proId: user._id, status: { $ne: 'cancelled' } };
+  const [todays, upcoming, unread, openProducts, week, active, monthSessions, monthOrders] = await Promise.all([
+    appts(db).find({ ...live, date: today }).sort({ time: 1 }).toArray(),
     appts(db).countDocuments({ proId: user._id, status: 'booked', date: { $gte: today } }),
     db.collection('messages').countDocuments({ toId: user._id, read: false }),
     db.collection('products').countDocuments({ sellerId: user._id, reviewStatus: { $ne: 'approved' } }),
+    appts(db).countDocuments({ ...live, date: { $gte: todayKey(weekStart), $lte: todayKey(weekEnd) } }),
+    // Active clients: a session in the last 60 days or one coming up.
+    appts(db).distinct('clientId', { ...live, date: { $gte: activeSince } }),
+    appts(db).find({ ...live, date: { $gte: monthStart, $lte: monthEnd } }, { projection: { price: 1 } }).toArray(),
+    db.collection<StoredDoc>('orders').find({ sellerId: user._id, createdAt: { $gte: `${monthStart}T00:00:00` } }, { projection: { price: 1 } }).toArray(),
   ]);
+  const sum = (rows: StoredDoc[]) => rows.reduce((s, r) => s + Number(r.price ?? 0), 0);
   const names = await users(db).find({ _id: { $in: todays.map((a) => String(a.clientId)) } }, { projection: { name: 1 } }).toArray();
   const name = Object.fromEntries(names.map((n) => [n._id, n.name]));
   return {
     approval: { verified: !!user.verified, status: user.verificationStatus, note: user.verificationNote ?? null },
-    today: todays.map((a) => ({ id: a._id, time: a.time, mode: a.mode, status: a.status, client: { id: a.clientId, name: name[String(a.clientId)] ?? 'Deleted account' } })),
+    today: todays.map((a) => ({ id: a._id, time: a.time, mode: a.mode, type: a.type, status: a.status, client: { id: a.clientId, name: name[String(a.clientId)] ?? 'Deleted account' } })),
     upcomingSessions: upcoming, unreadMessages: unread, productsInReview: openProducts, rating: user.rating, reviews: user.reviews,
+    activeClients: active.length, sessionsThisWeek: week, bookedThisMonth: sum(monthSessions) + sum(monthOrders),
   };
 }, ['pro']);
 
@@ -67,10 +81,15 @@ api.user('GET', '/pro/clients', async ({ db, user }) => {
     } },
     { $limit: 500 },
   ]).toArray();
-  const people = await users(db).find({ _id: { $in: rows.map((r) => r._id) } }, { projection: { name: 1, concern: 1 } }).toArray();
+  const people = await users(db).find({ _id: { $in: rows.map((r) => r._id) } }, { projection: { name: 1, concern: 1, approach: 1 } }).toArray();
   const byId = Object.fromEntries(people.map((p) => [p._id, p]));
+  const d = new Date();
+  const activeSince = todayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 60));
   return {
-    items: rows.filter((r) => byId[r._id]).map((r) => ({ id: r._id, name: byId[r._id].name, concern: byId[r._id].concern, sessions: r.sessions, lastSession: r.last, nextSession: r.next }))
+    items: rows.filter((r) => byId[r._id]).map((r) => ({
+      id: r._id, name: byId[r._id].name, concern: byId[r._id].concern, approach: byId[r._id].approach,
+      sessions: r.sessions, lastSession: r.last, nextSession: r.next, active: !!r.next || (!!r.last && r.last >= activeSince),
+    }))
       .sort((a, b) => String(a.name).localeCompare(String(b.name))),
   };
 }, ['pro']);
@@ -156,8 +175,14 @@ api.user('POST', '/pro/clients/:id/medications', async ({ req, db, user, params 
 api.user('PATCH', '/pro/medications/:id', async ({ req, db, user, params }) => {
   requirePsychiatrist(user);
   const body = await parse(req, medBody.partial().extend({ status: z.enum(['active', 'stopped']).optional() }));
-  await mine(db, 'medications', params.id, user._id);
-  return repository(db, 'medications').update(params.id, body).catch(asServiceError);
+  const med = await mine(db, 'medications', params.id, user._id);
+  const stopping = body.status === 'stopped' && med.status !== 'stopped';
+  const updated = await repository(db, 'medications').update(params.id, stopping && !body.endDate ? { ...body, endDate: todayKey() } : body).catch(asServiceError);
+  const name = body.name ?? med.name;
+  await notify(db, String(med.clientId), stopping
+    ? { title: 'Medication stopped', body: `${name} was stopped by your psychiatrist.`, type: 'reminder', link: '/client/medications' }
+    : { title: 'Medication updated', body: `${name} ${body.dose ?? med.dose} · ${body.frequency ?? med.frequency}`, type: 'reminder', link: '/client/medications' });
+  return updated;
 }, ['pro']);
 
 api.user('POST', '/pro/clients/:id/prescriptions', async ({ req, db, user, params }) => {
@@ -168,6 +193,14 @@ api.user('POST', '/pro/clients/:id/prescriptions', async ({ req, db, user, param
   }));
   const client = await myClient(db, user, params.id);
   return Response.json(await repository(db, 'prescriptions').create({ clientId: client._id, proId: user._id, ...body, status: 'draft' }), { status: 201 });
+}, ['pro']);
+
+api.user('DELETE', '/pro/prescriptions/:id', async ({ db, user, params }) => {
+  requirePsychiatrist(user);
+  const rx = await mine(db, 'prescriptions', params.id, user._id);
+  if (rx.status !== 'draft') throw new ApiError(409, 'Only drafts can be deleted.');
+  await repository(db, 'prescriptions').remove(rx._id);
+  return { ok: true };
 }, ['pro']);
 
 api.user('POST', '/pro/prescriptions/:id/send', async ({ db, user, params }) => {
@@ -195,6 +228,34 @@ api.user('POST', '/pro/verification', async ({ req, db, user }) => {
     verificationStatus: 'pending', verificationSubmittedAt: now, verificationNote: null,
   }, 'therapist.submitted');
   return { verificationStatus: 'pending' };
+}, ['pro']);
+
+// Practice analytics: sessions per month (last 6), new clients this month, cancellation rate, sales.
+api.user('GET', '/pro/growth', async ({ db, user }) => {
+  const now = new Date();
+  const monthKey = (offset: number) => todayKey(new Date(now.getFullYear(), now.getMonth() + offset, 1)).slice(0, 7);
+  const since = `${monthKey(-5)}-01`;
+  const [recent, statuses, firsts, sales] = await Promise.all([
+    appts(db).find({ proId: user._id, status: { $ne: 'cancelled' }, date: { $gte: since } }, { projection: { date: 1 } }).toArray(),
+    appts(db).aggregate<{ _id: string; n: number }>([{ $match: { proId: user._id } }, { $group: { _id: '$status', n: { $sum: 1 } } }]).toArray(),
+    appts(db).aggregate<{ _id: string; first: string }>([
+      { $match: { proId: user._id, status: { $ne: 'cancelled' } } }, { $group: { _id: '$clientId', first: { $min: '$date' } } },
+    ]).toArray(),
+    db.collection<StoredDoc>('orders').find({ sellerId: user._id }, { projection: { price: 1 } }).toArray(),
+  ]);
+  const months = Array.from({ length: 6 }, (_, i) => {
+    const key = monthKey(i - 5);
+    return { month: key, sessions: recent.filter((a) => String(a.date).startsWith(key)).length };
+  });
+  const total = statuses.reduce((s, r) => s + r.n, 0);
+  const cancelled = statuses.find((r) => r._id === 'cancelled')?.n ?? 0;
+  return {
+    months,
+    newClientsThisMonth: firsts.filter((f) => f.first.startsWith(monthKey(0))).length,
+    cancellationRate: total ? Math.round((cancelled / total) * 100) : 0,
+    sales: sales.length, salesRevenue: sales.reduce((s, o) => s + Number(o.price ?? 0), 0),
+    rating: user.rating ?? null, reviews: user.reviews ?? 0,
+  };
 }, ['pro']);
 
 api.user('GET', '/pro/earnings', async ({ db, user, url }) => {

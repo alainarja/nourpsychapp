@@ -2,10 +2,9 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { Stars } from '../../../components/Stars';
-import { Avatar, Button, Card, Chip, EmptyState, Header, Input, Row, Screen, styles } from '../../../components/ui';
+import { Avatar, Button, Card, Chip, EmptyState, Header, Loading, Input, Row, Screen, styles } from '../../../components/ui';
 import { useAuth } from '../../../context/AuthContext';
-import { submitReview } from '../../../db/actions';
-import { useCollection } from '../../../db/db';
+import { api, useApi, useInvalidate } from '../../../api/hooks';
 import { colors } from '../../../theme';
 import { notify } from '../../../utils/alert';
 import { longDate, timeLabel } from '../../../utils/date';
@@ -16,24 +15,23 @@ const LABELS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
 export default function Review() {
   const { apptId } = useLocalSearchParams();
   const { user } = useAuth();
-  const { data: appointments, loading } = useCollection('appointments');
-  const { data: users } = useCollection('users');
-  const { data: reviews } = useCollection('reviews');
+  const invalidate = useInvalidate();
+  const q = useApi(`/appointments/${encodeURIComponent(apptId)}`);
   const [rating, setRating] = useState(0);
   const [tags, setTags] = useState([]);
   const [text, setText] = useState('');
   const [anonymous, setAnonymous] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const appt = appointments.find((a) => a.id === apptId && a.clientId === user.id);
-  const pro = appt && users.find((u) => u.id === appt.proId);
-  const existing = reviews.find((r) => r.appointmentId === apptId);
+  const appt = q.data;
+  const pro = appt?.with;
+  const existing = appt?.review;
 
   if (!appt || !pro) {
     return (
       <Screen>
         <Header title="Leave a review" back />
-        {!loading && <EmptyState title="Session not found" />}
+        {q.isLoading ? <Loading /> : <EmptyState title="Session not found" message={q.error?.message} />}
       </Screen>
     );
   }
@@ -44,9 +42,12 @@ export default function Review() {
     setBusy(true);
     try {
       const body = [tags.join(' · '), text.trim()].filter(Boolean).join('\n');
-      await submitReview({ appointment: appt, clientId: user.id, rating, text: body, anonymous });
+      await api('POST', `/appointments/${encodeURIComponent(appt.id)}/review`, { rating, text: body, anonymous });
+      invalidate('/me/appointments', `/appointments/${appt.id}`, `/pros/${pro.id}`);
       notify('Thank you', 'Your review helps others find the right support.');
       router.back();
+    } catch (e) {
+      notify('Couldn’t post review', e.message);
     } finally {
       setBusy(false);
     }
@@ -88,11 +89,11 @@ export default function Review() {
           <Row style={{ justifyContent: 'space-between', marginBottom: 6 }}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.body, { fontWeight: '600' }]}>Post anonymously</Text>
-              <Text style={styles.muted}>Shown as "Verified client". Your therapist still sees it's from a session.</Text>
+              <Text style={styles.muted}>Shown as “Verified client”. Your therapist still sees it’s from a session.</Text>
             </View>
             <Switch value={anonymous} onValueChange={setAnonymous} trackColor={{ true: colors.primary, false: colors.border }} />
           </Row>
-          <Text style={[styles.muted, { marginBottom: 16 }]}>Please don't include personal details about your treatment.</Text>
+          <Text style={[styles.muted, { marginBottom: 16 }]}>Please don’t include personal details about your treatment.</Text>
 
           <Button title="Submit review" disabled={!rating} loading={busy} onPress={submit} />
         </>

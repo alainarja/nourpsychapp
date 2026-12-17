@@ -1,56 +1,79 @@
-import { useMemo } from 'react';
+// A therapist's earnings, computed by the server from payments actually received (payments are
+// offline: cash, card at the session or bank transfer, recorded by the therapist or Shift & Thrive).
+import { router } from 'expo-router';
 import { Text, View } from 'react-native';
-import { inMonth, money, orderRevenue, sessionRevenue, useProData } from '../../components/pro/useProData';
-import { Button, Card, EmptyState, Header, Row, Screen, SectionTitle, styles } from '../../components/ui';
-import { apptDateTime } from '../../db/actions';
+import { useApi } from '../../api/hooks';
+import { money } from '../../components/pro/money';
+import { formatMoney } from '../../components/receipts';
+import { Button, Card, Divider, EmptyState, Header, QueryView, Row, Screen, SectionTitle, styles } from '../../components/ui';
 import { colors } from '../../theme';
-import { comingSoon } from '../../utils/alert';
-import { shortDate } from '../../utils/date';
+import { dateKey, shortDate } from '../../utils/date';
+
+const pct = (rate) => (rate == null ? 'not set' : `${Math.round(rate * 1000) / 10}%`);
+
+function Line({ label, value, bold, tone }) {
+  return (
+    <Row style={{ justifyContent: 'space-between', marginVertical: 3 }}>
+      <Text style={[bold ? styles.h3 : styles.body, tone && { color: tone }, { flex: 1 }]}>{label}</Text>
+      <Text style={[bold ? styles.h3 : styles.body, tone && { color: tone }]}>{value}</Text>
+    </Row>
+  );
+}
+
+function Part({ title, part }) {
+  return (
+    <Card style={{ marginBottom: 10 }}>
+      <Text style={[styles.label, { marginBottom: 4 }]}>{title} · {part.count}</Text>
+      <Line label="Collected" value={money(part.collected)} />
+      <Line label={`Platform commission (${pct(part.rate)})`} value={`−${money(part.commission)}`} />
+      <Divider />
+      <Line label="Your share" value={money(part.net)} bold />
+    </Card>
+  );
+}
 
 export default function Earnings() {
-  const { liveAppts, myOrders, productsById, usersById } = useProData();
-
-  const { periods, transactions } = useMemo(() => {
-    const period = (label, range) => ({ label, sessions: sessionRevenue(liveAppts, range), products: orderRevenue(myOrders, range) });
-    const tx = [
-      ...liveAppts.filter((a) => a.status === 'completed').map((a) => ({
-        id: a.id, when: apptDateTime(a), title: `Session · ${usersById[a.clientId]?.name ?? 'Client'}`, sub: shortDate(a.date), amount: a.price,
-      })),
-      ...myOrders.map((o) => ({
-        id: o.id, when: new Date(o.createdAt), title: productsById[o.productId]?.title ?? 'Product sale', sub: `Product · ${new Date(o.createdAt).toLocaleDateString()}`, amount: o.price,
-      })),
-    ].sort((a, b) => b.when - a.when).slice(0, 30);
-    return { periods: [period('This month', inMonth(0)), period('Last month', inMonth(-1)), period('All time', undefined)], transactions: tx };
-  }, [liveAppts, myOrders, productsById, usersById]);
+  const q = useApi('/pro/earnings');
+  const receiptsQ = useApi('/me/receipts');
+  const e = q.data?.earnings;
+  const recent = (receiptsQ.data?.items ?? []).filter((r) => r.pay.received > 0).slice(0, 30);
 
   return (
     <Screen>
-      <Header title="Earnings" subtitle="Track your income." back />
-      {periods.map((p) => (
-        <Card key={p.label} style={{ marginBottom: 10 }}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <Text style={styles.label}>{p.label}</Text>
-            <Text style={{ fontSize: 22, fontWeight: '700', color: colors.primary }}>{money(p.sessions + p.products)}</Text>
-          </Row>
-          <Row style={{ justifyContent: 'space-between', marginTop: 4 }}>
-            <Text style={styles.muted}>Sessions {money(p.sessions)}</Text>
-            <Text style={styles.muted}>Products {money(p.products)}</Text>
-          </Row>
-        </Card>
-      ))}
-      <Text style={[styles.muted, { marginTop: 4 }]}>Session earnings count completed and upcoming booked sessions; payments are simulated offline.</Text>
-      <Button title="Payout settings" icon="card-outline" variant="outline" style={{ marginTop: 14 }} onPress={() => comingSoon('Payouts')} />
+      <Header title="Earnings" subtitle="Based on payments received." back />
+      <QueryView query={q}>
+        {e && (
+          <>
+            <Card style={{ alignItems: 'center', paddingVertical: 20, marginBottom: 12 }}>
+              <Text style={styles.muted}>Total earned</Text>
+              <Text style={{ fontSize: 34, fontWeight: '700', color: colors.primary, marginVertical: 4 }}>{money(e.earned)}</Text>
+              <Text style={styles.muted}>Your share after the platform commission</Text>
+            </Card>
+            <Part title="Sessions" part={e.sessions} />
+            <Part title="Marketplace" part={e.marketplace} />
+            <Card style={{ marginBottom: 10 }}>
+              <Line label="Collected by you directly" value={`−${money(e.heldByTherapist)}`} />
+              <Line label="Paid out to you" value={`−${money(e.paidOut)}`} />
+              {e.processing > 0 && <Line label="Payout on its way" value={`−${money(e.processing)}`} />}
+              <Divider />
+              <Line label={e.balance < 0 ? 'You owe Shift & Thrive' : 'Balance owed to you'} value={money(Math.abs(e.balance))} bold tone={e.balance < 0 ? colors.danger : colors.primary} />
+            </Card>
+            <Text style={styles.muted}>Payments are made offline and recorded by you or the Shift & Thrive team. Unpaid sessions don’t count until payment is recorded.</Text>
+            <Button title="Payouts & bank details" icon="cash-outline" variant="outline" style={{ marginTop: 14 }} onPress={() => router.push('/pro/payouts')} />
+          </>
+        )}
+      </QueryView>
 
-      <SectionTitle>Recent transactions</SectionTitle>
-      {transactions.length === 0 ? <EmptyState icon="wallet-outline" title="No transactions yet" /> : (
+      <SectionTitle action="All receipts" onAction={() => router.push('/receipts')}>Recent payments</SectionTitle>
+      {receiptsQ.isLoading ? null : recent.length === 0 ? <EmptyState icon="wallet-outline" title="No payments yet" /> : (
         <Card style={{ paddingVertical: 4 }}>
-          {transactions.map((t, i) => (
-            <Row key={t.id} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border, justifyContent: 'space-between' }}>
+          {recent.map((r, i) => (
+            <Row key={r.id} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border, justifyContent: 'space-between' }}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.body, { fontWeight: '600' }]}>{t.title}</Text>
-                <Text style={styles.muted}>{t.sub}</Text>
+                <Text style={[styles.body, { fontWeight: '600' }]} numberOfLines={1}>{r.kind === 'session' ? `Session · ${r.counterparty}` : r.title}</Text>
+                <Text style={styles.muted}>{r.kind === 'session' ? 'Session' : 'Product'} · {shortDate(dateKey(new Date(r.date)))}</Text>
               </View>
-              <Text style={{ fontWeight: '700', color: colors.success }}>+${t.amount}</Text>
+              <Text style={{ fontWeight: '700', color: colors.success }}>+{formatMoney(r.pay.received)}</Text>
             </Row>
           ))}
         </Card>
