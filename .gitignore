@@ -43,3 +43,6 @@ yarn-error.*
 # signing credentials (never commit)
 credentials.json
 credentials/
+
+# Admin portal: its own repo (github.com/mapos-devs/shiftandthriveadmin), cloned here for local work
+admin-portal/
