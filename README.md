@@ -1,14 +1,15 @@
 # Shift & Thrive
 
-Expo (SDK 58) app for clients, therapists and organizations, plus the admin portal and API in [`admin-portal/`](admin-portal/README.md).
+Expo (SDK 58) app for clients, therapists and organizations. The admin portal and the API it talks to are a separate repository: [mapos-devs/shiftandthriveadmin](https://github.com/mapos-devs/shiftandthriveadmin).
 
 The app keeps no data on the device: everything comes from the portal's API (`/api/v1`). Admins work in the portal; admin accounts can't sign in to the app.
 
 ## Run it locally
 
-1. Start the portal (it also serves the API and loads the demo data into an in-memory database):
+1. Clone the portal into `admin-portal/` (git-ignored here) and start it. It also serves the API and, without `MONGODB_URI`, loads demo data into an in-memory database:
 
    ```bash
+   git clone https://github.com/mapos-devs/shiftandthriveadmin.git admin-portal
    cd admin-portal
    npm install
    npm run dev          # http://localhost:3000
@@ -43,7 +44,7 @@ Password `demo123` for all of them. Development email codes are always `123456`.
 | Organization | `hr@acme.demo` |
 | Admin (portal only) | `admin@demo.com` |
 
-On the real database these accounts exist only while **demo mode** is on (portal → Settings → Demo mode); see [`admin-portal/README.md`](admin-portal/README.md#demo-mode).
+On the real database these accounts exist only while **demo mode** is on (portal → Settings → Demo mode); see the portal's README.
 
 With the local in-memory database, restarting the portal's dev server resets the demo data (unless `DB_PERSIST=1`). `npm run db:reset` in `admin-portal/` reloads it without a restart.
 
@@ -53,7 +54,6 @@ With the local in-memory database, restarting the portal's dev server resets the
 - `src/api/client.js`: fetch client. It adds the access token, refreshes it once on a 401, and signs out when the refresh fails.
 - `src/api/hooks.js`: React Query helpers. `useApi(path)` reads; `api(method, path, body)` writes; `useInvalidate()(...paths)` refreshes the screens that show that data.
 - `src/context/AuthContext.js`: the signed-in user, sign-in flows (two-step, setup codes, email verification, consent), profile updates.
-- `src/db/seed-data/`: the demo data the portal loads. The app itself doesn't read it.
 
 Payments are offline (cash, card at the session, bank transfer). Bookings and orders start as "not paid", and the therapist or Shift & Thrive records payments. Mirror AI and the drafting assistant are marked "coming soon".
 
@@ -61,5 +61,4 @@ Payments are offline (cash, card at the session, bank transfer). Bookings and or
 
 ```bash
 npx expo lint
-cd admin-portal && npm run lint && npm run typecheck && npm test && npm run build
 ```

@@ -1,5 +1,5 @@
 // Initial content, converted from the app's hard-coded files (src/data/*.js, checkout.js, crisis.js,
-// i18n consent texts). Loaded by the seed alongside src/db/seed-data; after that, the portal owns it.
+// i18n consent texts). Loaded by the seed alongside seed-data/; after that, the portal owns it.
 
 const FREQUENCY = [
   { value: 0, label: 'Not at all' },

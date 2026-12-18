@@ -1,7 +1,7 @@
 # Shift & Thrive — Admin Portal & API
 
-Next.js app: the admin portal and the backend API for the Expo app in the parent folder (see [`../README.md`](../README.md) to run both).
-See [`../ADMIN_PORTAL_PLAN.md`](../ADMIN_PORTAL_PLAN.md) for the phased plan.
+Next.js app: the admin portal and the backend API (`/api/v1`) for the Shift & Thrive Expo app, which lives in its own repository.
+See [`ADMIN_PORTAL_PLAN.md`](ADMIN_PORTAL_PLAN.md) for the phased plan.
 
 ## Run it
 
@@ -10,7 +10,7 @@ npm install
 npm run dev            # http://localhost:3000
 ```
 
-No database setup is needed. Without `MONGODB_URI`, the server starts an **in-memory MongoDB** (a real `mongod`, via `mongodb-memory-server`) and loads the app's demo data from `../src/db/seed-data`.
+No database setup is needed. Without `MONGODB_URI`, the server starts an **in-memory MongoDB** (a real `mongod`, via `mongodb-memory-server`) and loads the demo data from `seed-data/`.
 
 Open <http://localhost:3000> and sign in with the demo admin: `admin@demo.com` / `demo123`.
 <http://localhost:3000/api/health> shows the database mode and the record count per collection.
@@ -130,7 +130,7 @@ app/api/dev/reset    POST reload demo data (local in-memory database only)
 app/api/v1           the app's API (Phase 3: content, promo-code check)
 lib/schemas/         zod schema per collection (22), the single source of truth for record shapes
 lib/db/client.ts     connection: MONGODB_URI or in-memory fallback
-lib/db/seed.ts       loads ../src/db/seed-data (@day / @iso / @hash tokens, argon2 passwords)
+lib/db/seed.ts       loads seed-data/ (@day / @iso / @hash tokens, argon2 passwords)
 lib/db/indexes.ts    unique email, no double-booking, lookup indexes
 lib/db/repository.ts validated list / get / create / update / remove
 lib/password.ts      argon2 hash + verify

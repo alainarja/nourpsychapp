@@ -187,7 +187,8 @@ The service layer gets a public, authenticated JSON API shaped around the app's 
 
 Built with one change of plan (client decision, 17 Dec 2026): **API only**. The offline mode was removed instead of kept as a fallback; for demos, run the portal locally (`npm run dev` seeds the demo data). Notes:
 - `src/api/client.js` (fetch, token refresh, sign-out on failure) and `src/api/hooks.js` (React Query: `useApi`, `useInvalidate`). Tokens in `expo-secure-store` (`localStorage` on web). `EXPO_PUBLIC_API_URL` defaults to `http://localhost:3000`.
-- Every screen reads scoped endpoints with loading and error states. `src/db/db.js`, `actions.js`, `seed.js` and the "Reset demo data" buttons are gone; pure helpers moved to `src/utils/sessions.js`, and the language choice to `src/utils/prefs.js`. `src/db/seed-data/` stays for the portal's seed.
+- Every screen reads scoped endpoints with loading and error states. `src/db/db.js`, `actions.js`, `seed.js` and the "Reset demo data" buttons are gone; pure helpers moved to `src/utils/sessions.js`, and the language choice to `src/utils/prefs.js`. The demo data moved to the portal (`admin-portal/seed-data/`).
+- 18 Dec 2026: the portal moved to its own repository (github.com/mapos-devs/shiftandthriveadmin); the app repo no longer tracks `admin-portal/`.
 - The app's admin area was removed (admins use the portal). Organizations can't sign up in the app; they're created in the portal and use a setup code. Their plan, seats and provider network are read-only in the app.
 - Checkout has no card step: it confirms the booking or order, which starts as "not paid", and explains how to pay offline. Badges show paid / partially paid / not paid. The card settings page was removed.
 - Therapist payouts are read-only in the app (the admin creates them). Bank details are sent once; the server keeps the last 4 IBAN digits.

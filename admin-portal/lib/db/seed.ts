@@ -1,4 +1,4 @@
-// Loads the mobile app's demo data (src/db/seed-data/*.json) into MongoDB.
+// Loads the demo data (seed-data/*.json) into MongoDB.
 // Tokens (@day, @iso, @hash) are resolved at load time; passwords get a real argon2 hash.
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { COLLECTIONS, isCollection, schemas } from '../schemas';
 import { hashPassword } from '../password';
 import { toMongo, type StoredDoc } from './mapping';
 
-export const SEED_DIR = process.env.SEED_DATA_DIR ?? path.resolve(/* turbopackIgnore: true */ process.cwd(), '..', 'src', 'db', 'seed-data');
+export const SEED_DIR = process.env.SEED_DATA_DIR ?? path.resolve(/* turbopackIgnore: true */ process.cwd(), 'seed-data');
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
