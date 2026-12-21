@@ -1,52 +1,72 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Avatar, Badge, Button, Card, EmptyState, Header, Loading, Row, Screen, styles } from '../../components/ui';
+import { useState } from 'react';
+import { Linking, Text, View } from 'react-native';
+import { api, useAction, useApi } from '../../api/hooks';
+import { Avatar, Badge, Button, Card, EmptyState, Header, Input, Loading, Row, Screen, styles } from '../../components/ui';
 import { onboardingRoute, useAuth } from '../../context/AuthContext';
-import { useApi } from '../../api/hooks';
-import { colors, radius } from '../../theme';
-import { comingSoon, confirm } from '../../utils/alert';
+import { colors } from '../../theme';
+import { notify } from '../../utils/alert';
 import { longDate, timeLabel } from '../../utils/date';
 
-// Telehealth mock — no camera or media. A video provider (Daily/Twilio/Agora) replaces this with the backend.
-const DARK = '#0F1E2E';
+// Online sessions take place on an outside service (Google Meet, Zoom, Teams…). The therapist
+// pastes the meeting link and passcode here; the client opens the link from the same screen.
 
-function Control({ icon, label, onPress, active = true, danger }) {
+const openLink = (url) => Linking.openURL(url).catch(() => notify('Couldn’t open the link', 'Copy it into your browser instead.'));
+
+function MeetingDetails({ link, passcode }) {
   return (
-    <Pressable onPress={onPress} style={{ alignItems: 'center', gap: 4 }} accessibilityLabel={label}>
-      <View style={{
-        width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: danger ? colors.danger : active ? 'rgba(255,255,255,0.14)' : colors.white,
-      }}>
-        <Ionicons name={icon} size={24} color={danger ? colors.white : active ? colors.white : DARK} />
-      </View>
-      <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11 }}>{label}</Text>
-    </Pressable>
+    <View style={{ marginTop: 12, gap: 6 }}>
+      <Text style={[styles.muted, { fontSize: 12 }]}>Meeting link</Text>
+      <Text selectable style={[styles.body, { color: colors.primary }]}>{link}</Text>
+      {!!passcode && (
+        <>
+          <Text style={[styles.muted, { fontSize: 12, marginTop: 6 }]}>Passcode</Text>
+          <Text selectable style={[styles.h3, { letterSpacing: 1 }]}>{passcode}</Text>
+        </>
+      )}
+    </View>
   );
 }
 
-const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+// Therapist: add, change or remove the link.
+function MeetingForm({ appt, onDone }) {
+  const [link, setLink] = useState(appt.meetingLink ?? '');
+  const [passcode, setPasscode] = useState(appt.meetingPasscode ?? '');
+  const save = useAction((body) => api('PUT', `/appointments/${appt.id}/meeting`, body), {
+    invalidate: [`/appointments/${appt.id}`, '/me/appointments', '/pro/calendar', '/pro/dashboard'],
+  });
+  const submit = async (body) => { if (await save.run(body)) onDone(); };
+  return (
+    <View style={{ marginTop: 12 }}>
+      <Input
+        label="Meeting link"
+        icon="link-outline"
+        placeholder="https://meet.google.com/abc-defg-hij"
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        value={link}
+        onChangeText={setLink}
+      />
+      <Input label="Passcode (if the meeting has one)" icon="key-outline" autoCapitalize="none" autoCorrect={false} value={passcode} onChangeText={setPasscode} />
+      {!!save.error && <Text style={{ color: colors.danger, marginBottom: 8 }}>{save.fields.link ?? save.error}</Text>}
+      <Row>
+        {appt.meetingLink ? (
+          <Button small variant="outline" title="Remove link" style={{ flex: 1 }} disabled={save.busy} onPress={() => submit({ link: '' })} />
+        ) : null}
+        <Button small title="Save and notify client" icon="send-outline" style={{ flex: 2 }} loading={save.busy} disabled={!link.trim()} onPress={() => submit({ link: link.trim(), passcode: passcode.trim() })} />
+      </Row>
+    </View>
+  );
+}
 
-export default function Call() {
+export default function OnlineSession() {
   const { apptId } = useLocalSearchParams();
   const { user } = useAuth();
   const q = useApi(`/appointments/${encodeURIComponent(apptId)}`);
-  const [stage, setStage] = useState('lobby'); // lobby | call
-  const [mic, setMic] = useState(true);
-  const [cam, setCam] = useState(true);
-  const [connected, setConnected] = useState(false);
-  const [seconds, setSeconds] = useState(0);
-
+  const [editing, setEditing] = useState(false);
   const appt = q.data;
-
-  useEffect(() => {
-    if (stage !== 'call') return;
-    const c = setTimeout(() => setConnected(true), 1500);
-    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => { clearTimeout(c); clearInterval(t); };
-  }, [stage]);
 
   const gate = onboardingRoute(user);
   if (gate) return <Redirect href={gate} />;
@@ -54,108 +74,73 @@ export default function Call() {
   if (!appt) {
     return (
       <Screen>
-        <Header title="Video session" back />
-        {q.isLoading ? <Loading /> : <EmptyState icon="videocam-off-outline" title="Session not found" message="This call link isn't available to you." />}
+        <Header title="Online session" back />
+        {q.isLoading ? <Loading /> : <EmptyState icon="videocam-off-outline" title="Session not found" message="This session isn’t available to you." />}
       </Screen>
     );
   }
 
   const other = appt.with;
-  const otherId = other?.id;
-  const isClient = user.role === 'client';
-
-  const leave = () =>
-    confirm('Leave session?', 'You can rejoin while the session is still running.', () => {
-      // Reviews open once the therapist marks the session completed.
-      if (isClient && appt.status === 'completed' && !appt.reviewed) router.replace(`/client/review/${appt.id}`);
-      else router.back();
-    }, 'Leave', true);
-
-  if (stage === 'lobby') {
-    const checks = [
-      { label: 'Camera', ok: cam, note: cam ? 'Ready' : 'Off' },
-      { label: 'Microphone', ok: mic, note: mic ? 'Ready' : 'Muted' },
-      { label: 'Connection', ok: true, note: 'Good' },
-      { label: 'Private space', ok: true, note: 'Find a quiet place where you can talk freely' },
-    ];
-    return (
-      <Screen>
-        <Header title="Waiting room" subtitle="Check your setup before you join." back />
-        <View style={{ height: 240, borderRadius: radius.lg, backgroundColor: DARK, alignItems: 'center', justifyContent: 'center' }}>
-          {cam ? <Avatar name={user.name} size={96} /> : <Ionicons name="videocam-off" size={40} color="rgba(255,255,255,0.6)" />}
-          <Text style={{ color: 'rgba(255,255,255,0.7)', marginTop: 10, fontSize: 12 }}>{cam ? 'Camera preview' : 'Camera is off'}</Text>
-          <Row gap={16} style={{ position: 'absolute', bottom: 12 }}>
-            <Pressable onPress={() => setMic((m) => !m)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: mic ? 'rgba(255,255,255,0.18)' : colors.white, alignItems: 'center', justifyContent: 'center' }}>
-              <Ionicons name={mic ? 'mic' : 'mic-off'} size={20} color={mic ? colors.white : DARK} />
-            </Pressable>
-            <Pressable onPress={() => setCam((c) => !c)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: cam ? 'rgba(255,255,255,0.18)' : colors.white, alignItems: 'center', justifyContent: 'center' }}>
-              <Ionicons name={cam ? 'videocam' : 'videocam-off'} size={20} color={cam ? colors.white : DARK} />
-            </Pressable>
-          </Row>
-        </View>
-
-        <Card style={{ marginTop: 16 }}>
-          <Row gap={12}>
-            <Avatar name={other?.name ?? '?'} size={44} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.h3}>{other?.name}</Text>
-              <Text style={styles.muted}>{longDate(appt.date)} · {timeLabel(appt.time)}</Text>
-            </View>
-            <Badge label={appt.type ?? 'Session'} />
-          </Row>
-        </Card>
-
-        <Card style={{ marginTop: 12 }}>
-          {checks.map((c) => (
-            <Row key={c.label} style={{ paddingVertical: 6, alignItems: 'flex-start' }}>
-              <Ionicons name={c.ok ? 'checkmark-circle' : 'alert-circle'} size={18} color={c.ok ? colors.success : colors.tan} />
-              <Text style={[styles.body, { fontWeight: '600', width: 110 }]}>{c.label}</Text>
-              <Text style={[styles.muted, { flex: 1 }]}>{c.note}</Text>
-            </Row>
-          ))}
-        </Card>
-
-        <Text style={[styles.muted, { marginTop: 12, textAlign: 'center' }]}>
-          Offline preview — real video arrives with the backend. Sessions will be encrypted and never recorded without consent.
-        </Text>
-        <Button title="Join session" icon="videocam" style={{ marginTop: 16 }} onPress={() => setStage('call')} />
-      </Screen>
-    );
-  }
+  const isPro = user.role === 'pro';
+  const booked = appt.status === 'booked';
+  const hasLink = !!appt.meetingLink;
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: DARK }} edges={['top', 'bottom']}>
-      <Row style={{ justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 12 }}>
-        <View>
-          <Text style={{ color: colors.white, fontWeight: '700', fontSize: 16 }}>{other?.name}</Text>
-          <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 12 }}>{connected ? mmss(seconds) : 'Connecting…'}</Text>
-        </View>
-        <Row gap={6}>
-          <Ionicons name="cellular" size={16} color={connected ? '#7FD1A5' : 'rgba(255,255,255,0.5)'} />
-          <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 12 }}>{connected ? 'Good' : '…'}</Text>
-          <Ionicons name="lock-closed" size={14} color="rgba(255,255,255,0.7)" style={{ marginLeft: 8 }} />
+    <Screen>
+      <Header title="Online session" subtitle="Sessions take place on Google Meet, Zoom or a similar service." back />
+
+      <Card>
+        <Row gap={12}>
+          <Avatar name={other?.name ?? '?'} size={44} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.h3}>{other?.name}</Text>
+            <Text style={styles.muted}>{longDate(appt.date)} · {timeLabel(appt.time)}</Text>
+          </View>
+          <Badge label={booked ? (appt.type ?? 'Session') : appt.status} tone={booked ? 'primary' : 'muted'} />
         </Row>
-      </Row>
+      </Card>
 
-      <View style={{ flex: 1, margin: 12, borderRadius: radius.lg, backgroundColor: '#1B3049', alignItems: 'center', justifyContent: 'center' }}>
-        <Avatar name={other?.name ?? '?'} size={120} />
-        <Text style={{ color: colors.white, marginTop: 14, fontSize: 16, fontWeight: '600' }}>{other?.name}</Text>
-        <Text style={{ color: 'rgba(255,255,255,0.6)', marginTop: 4 }}>{connected ? 'Connected' : 'Connecting…'}</Text>
+      <Card style={{ marginTop: 12 }}>
+        <Row gap={8}>
+          <Ionicons name="videocam-outline" size={20} color={colors.primary} />
+          <Text style={[styles.h3, { flex: 1 }]}>Meeting</Text>
+          {isPro && booked && hasLink && !editing && <Button small variant="ghost" title="Change" onPress={() => setEditing(true)} />}
+        </Row>
 
-        <View style={{ position: 'absolute', right: 12, bottom: 12, width: 100, height: 140, borderRadius: radius.md, backgroundColor: '#2A4462', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'rgba(255,255,255,0.2)' }}>
-          {cam ? <Avatar name={user.name} size={52} /> : <Ionicons name="videocam-off" size={26} color="rgba(255,255,255,0.6)" />}
-          {!mic && <Ionicons name="mic-off" size={14} color={colors.white} style={{ position: 'absolute', top: 6, left: 6 }} />}
-          <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 10, position: 'absolute', bottom: 6 }}>You</Text>
-        </View>
-      </View>
+        {isPro && booked && (!hasLink || editing) ? (
+          <>
+            <Text style={[styles.muted, { marginTop: 8 }]}>
+              Create the meeting in Google Meet, Zoom or another service, then paste the link here. Your client gets a notification and sees it on their session.
+            </Text>
+            <MeetingForm appt={appt} onDone={() => setEditing(false)} />
+            {editing && <Button small variant="ghost" title="Cancel" style={{ marginTop: 6 }} onPress={() => setEditing(false)} />}
+          </>
+        ) : hasLink ? (
+          <>
+            <MeetingDetails link={appt.meetingLink} passcode={appt.meetingPasscode} />
+            {booked && <Button title="Open meeting" icon="open-outline" style={{ marginTop: 16 }} onPress={() => openLink(appt.meetingLink)} />}
+          </>
+        ) : (
+          <Text style={[styles.muted, { marginTop: 8 }]}>
+            {booked ? `${other?.name ?? 'Your therapist'} will add the meeting link before the session. You’ll get a notification when it’s ready.` : 'No meeting link was added for this session.'}
+          </Text>
+        )}
+      </Card>
 
-      <Row style={{ justifyContent: 'space-evenly', paddingVertical: 16 }}>
-        <Control icon={mic ? 'mic' : 'mic-off'} label={mic ? 'Mute' : 'Unmute'} active={mic} onPress={() => setMic((m) => !m)} />
-        <Control icon={cam ? 'videocam' : 'videocam-off'} label="Camera" active={cam} onPress={() => setCam((c) => !c)} />
-        <Control icon="camera-reverse-outline" label="Flip" onPress={() => comingSoon('Switching cameras')} />
-        <Control icon="chatbubble-ellipses-outline" label="Chat" onPress={() => router.push(`/messages/${otherId}`)} />
-        <Control icon="call" label="End" danger onPress={leave} />
-      </Row>
-    </SafeAreaView>
+      <Card style={{ marginTop: 12 }}>
+        {[
+          ['home-outline', 'Find a quiet, private place where you can talk freely.'],
+          ['wifi-outline', 'Check your connection, camera and microphone a few minutes early.'],
+          ['lock-closed-outline', 'Sessions are never recorded without consent.'],
+        ].map(([icon, text]) => (
+          <Row key={icon} gap={10} style={{ paddingVertical: 6, alignItems: 'flex-start' }}>
+            <Ionicons name={icon} size={18} color={colors.muted} />
+            <Text style={[styles.body, { flex: 1 }]}>{text}</Text>
+          </Row>
+        ))}
+      </Card>
+
+      {other?.id && <Button variant="outline" icon="chatbubble-ellipses-outline" title={`Message ${other.name}`} style={{ marginTop: 16 }} onPress={() => router.push(`/messages/${other.id}`)} />}
+    </Screen>
   );
 }

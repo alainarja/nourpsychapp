@@ -55,7 +55,7 @@ With the local in-memory database, restarting the portal's dev server resets the
 - `src/api/hooks.js`: React Query helpers. `useApi(path)` reads; `api(method, path, body)` writes; `useInvalidate()(...paths)` refreshes the screens that show that data.
 - `src/context/AuthContext.js`: the signed-in user, sign-in flows (two-step, setup codes, email verification, consent), profile updates.
 
-Payments are offline (cash, card at the session, bank transfer). Bookings and orders start as "not paid", and the therapist or Shift & Thrive records payments. Mirror AI and the drafting assistant are marked "coming soon".
+Online sessions take place on Google Meet, Zoom or similar: the therapist adds the meeting link (and passcode) to the session in the app. Payments are offline (cash, card at the session, bank transfer). Bookings and orders start as "not paid", and the therapist or Shift & Thrive records payments. Mirror AI and the drafting assistant are marked "coming soon".
 
 ## Checks
 
