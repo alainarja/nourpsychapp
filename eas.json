@@ -18,14 +18,16 @@
       "channel": "preview",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://shiftandthriveadmin.vercel.app"
-      }
+      },
+      "environment": "preview"
     },
     "production": {
       "autoIncrement": true,
       "channel": "production",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://shiftandthriveadmin.vercel.app"
-      }
+      },
+      "environment": "production"
     }
   },
   "submit": {

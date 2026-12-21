@@ -57,6 +57,17 @@ With the local in-memory database, restarting the portal's dev server resets the
 
 Online sessions take place on Google Meet, Zoom or similar: the therapist adds the meeting link (and passcode) to the session in the app. Payments are offline (cash, card at the session, bank transfer). Bookings and orders start as "not paid", and the therapist or Shift & Thrive records payments. Mirror AI and the drafting assistant are marked "coming soon".
 
+## Updates over the air
+
+Builds include `expo-updates`, so JavaScript changes reach installed apps without a new build. They download on launch and apply the next time the app opens:
+
+```bash
+npm run update:preview      # internal APKs (preview channel)
+npm run update:production   # store builds
+```
+
+The API address comes from the EAS environment of the same name (`EXPO_PUBLIC_API_URL`, set with `eas env:create`), not from `eas.json`. A new build is needed only when native code changes (a new native module, app.json plugins or permissions); bump `version` in app.json then, so old builds don't receive updates they can't run.
+
 ## Checks
 
 ```bash
