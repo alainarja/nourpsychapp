@@ -6,6 +6,7 @@ import { Badge, Button, Card, Header, Input, Row, Screen, SectionTitle, styles }
 import { useAuth } from '../../context/AuthContext';
 import { colors } from '../../theme';
 import { api } from '../../api/hooks';
+import { fileSizeLabel, MAX_FILE_MB, openFile, pickAndUpload } from '../../api/files';
 import { notify } from '../../utils/alert';
 
 const BASE_DOCS = [
@@ -36,6 +37,7 @@ export default function Verification() {
   const [license, setLicense] = useState(user?.license ?? '');
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [uploading, setUploading] = useState(null); // document type being uploaded
   const waiting = !!user && user.role === 'pro' && !user.verified;
 
   // A therapist waiting for approval only has this screen: check for the decision now and then,
@@ -68,12 +70,23 @@ export default function Verification() {
   const locked = status === 'pending' || status === 'approved';
   const checklist = [...BASE_DOCS, ...(user.proType === 'psychiatrist' ? PSYCHIATRIST_DOCS : [])];
   const docFor = (type) => docs.find((d) => d.type === type);
-  const missing = checklist.filter((c) => c.required && !docFor(c.type));
+  const missing = checklist.filter((c) => c.required && !docFor(c.type)?.fileId);
   const step = stepFor(status, docs.length > 0);
   const [badgeLabel, badgeTone] = STATUS_BADGE[status] ?? STATUS_BADGE.not_submitted;
 
   // Simulated file picker — real uploads need storage on the backend.
-  const upload = (type) => setDocs((d) => [...d.filter((x) => x.type !== type), { type, name: `${type}-document.pdf`, uploadedAt: new Date().toISOString() }]);
+  const upload = async (type) => {
+    setUploading(type);
+    try {
+      const file = await pickAndUpload('verification');
+      if (file) setDocs((d) => [...d.filter((x) => x.type !== type), { type, name: file.name, fileId: file.id, size: file.size, uploadedAt: file.uploadedAt }]);
+    } catch (e) {
+      notify('Couldn’t upload the file', e.message);
+    } finally {
+      setUploading(null);
+    }
+  };
+  const view = (doc) => openFile(doc.fileId).catch((e) => notify('Couldn’t open the file', e.message));
   const removeDoc = (type) => setDocs((d) => d.filter((x) => x.type !== type));
 
   const submit = async () => {
@@ -81,7 +94,7 @@ export default function Verification() {
     setBusy(true);
     try {
       // The Shift & Thrive team is notified in the admin portal.
-      await api('POST', '/pro/verification', { license: license.trim(), documents: docs.map(({ type, name }) => ({ type, name })) });
+      await api('POST', '/pro/verification', { license: license.trim(), documents: docs.map(({ type, name, fileId }) => ({ type, name, ...(fileId ? { fileId } : {}) })) });
       await refreshUser();
       notify('Submitted for review', 'We usually review documents within 2 business days. You will get a notification when it is done.');
     } catch (e) {
@@ -149,20 +162,26 @@ export default function Verification() {
               <Ionicons name={doc ? 'document-attach' : 'document-outline'} size={22} color={doc ? colors.success : colors.faint} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.body, { fontWeight: '600' }]}>{c.label}{c.required ? '' : ' (optional)'}</Text>
-                <Text style={styles.muted} numberOfLines={1}>{doc ? `${doc.name} · ${new Date(doc.uploadedAt).toLocaleDateString()}` : 'Not uploaded'}</Text>
+                {doc?.fileId ? (
+                  <Pressable onPress={() => view(doc)} hitSlop={6}>
+                    <Text style={[styles.muted, { color: colors.primary }]} numberOfLines={1}>{doc.name}{doc.size ? ` · ${fileSizeLabel(doc.size)}` : ''}</Text>
+                  </Pressable>
+                ) : (
+                  <Text style={styles.muted} numberOfLines={1}>{doc ? `${doc.name} · upload the file again` : 'Not uploaded'}</Text>
+                )}
               </View>
               {!locked && (doc ? (
                 <Pressable onPress={() => removeDoc(c.type)} hitSlop={8}>
                   <Ionicons name="close-circle-outline" size={22} color={colors.danger} />
                 </Pressable>
               ) : (
-                <Button small variant="secondary" icon="cloud-upload-outline" title="Upload" onPress={() => upload(c.type)} />
+                <Button small variant="secondary" icon="cloud-upload-outline" title="Upload" loading={uploading === c.type} disabled={!!uploading} onPress={() => upload(c.type)} />
               ))}
             </Row>
           );
         })}
       </Card>
-      <Text style={[styles.muted, { marginTop: 8 }]}>File uploads are coming soon: for now “Upload” records the document name, and the team may ask you to send the files by email.</Text>
+      <Text style={[styles.muted, { marginTop: 8 }]}>PDF or a photo (JPG, PNG), up to {MAX_FILE_MB} MB each. Only you and the Shift & Thrive team can see these files.</Text>
 
       {!locked && (
         <Button

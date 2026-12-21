@@ -81,19 +81,23 @@ async function refresh() {
 }
 
 // api('GET', '/me') · api('POST', '/appointments', { proId, … })
-export async function api(method, path, body, { auth = true, retry = true } = {}) {
+// `raw` sends the body as-is (a file upload) with the given fetch implementation and content type.
+export async function api(method, path, body, { auth = true, retry = true, raw } = {}) {
   await loadTokens();
   const headers = {};
-  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (raw) headers['content-type'] = raw.contentType;
+  else if (body !== undefined) headers['content-type'] = 'application/json';
   if (auth && tokens?.accessToken) headers.authorization = `Bearer ${tokens.accessToken}`;
   let res;
   try {
-    res = await fetch(`${API_URL}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  } catch {
+    const send = raw?.fetch ?? fetch;
+    res = await send(`${API_URL}/api/v1${path}`, { method, headers, body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
+  } catch (e) {
+    if (__DEV__) console.warn('[api]', method, path, e?.message);
     throw new ApiError(0, 'Can’t reach Shift & Thrive. Check your connection and try again.');
   }
   if (res.status === 401 && auth && retry && tokens?.refreshToken) {
-    if (await refresh()) return api(method, path, body, { auth, retry: false });
+    if (await refresh()) return api(method, path, body, { auth, retry: false, raw });
     await saveTokens(null);
     onSignedOut();
   }

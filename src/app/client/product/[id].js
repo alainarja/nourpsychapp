@@ -6,6 +6,7 @@ import { Avatar, Badge, Button, Card, EmptyState, Header, Loading, ProductCover,
 import { useAuth } from '../../../context/AuthContext';
 import { isLive, isWorkshop, kindLabel, workshopWhen } from '../../../data/marketplace';
 import { api, useApi, useInvalidate } from '../../../api/hooks';
+import { fileSizeLabel, openFile } from '../../../api/files';
 import { apptDateTime } from '../../../utils/sessions';
 import { colors } from '../../../theme';
 import { notify } from '../../../utils/alert';
@@ -81,12 +82,20 @@ export default function ProductDetail() {
       : <Button title={`${workshop ? 'Register' : 'Buy'} · ${product.price ? `$${product.price}` : 'Free'}`} onPress={buy} loading={busy} />;
   } else if (live) {
     action = roomOpen
-      ? <Button title="Join live workshop" icon="videocam" onPress={() => notify('Joining live room', 'The live video room is simulated in offline mode.')} />
+      ? <Button title="Join live workshop" icon="videocam" onPress={() => notify('Joining the workshop', `${product.seller?.name ?? 'The host'} shares the meeting link by message. Check your messages.`)} />
       : <Button title={now > end ? 'This workshop has ended' : `Join opens ${workshopWhen(product)}`} icon="time-outline" variant="secondary" disabled />;
   } else if (workshop) {
-    action = <Button title="Watch recording" icon="play" onPress={() => notify('Coming soon', 'Video playback will be available once the backend is connected.')} />;
+    action = <Button title="Watch recording" icon="play" onPress={() => notify('Coming soon', 'Watching recordings in the app is coming soon.')} />;
   } else {
-    action = <Button title="Open" icon="book-outline" onPress={() => notify('Coming soon', 'Downloading and reading content will be available once the backend is connected.')} />;
+    const file = q.data?.file;
+    action = file ? (
+      <View>
+        <Button title="Open" icon="book-outline" onPress={() => openFile(file.id).catch((e) => notify('Couldn’t open the file', e.message))} />
+        <Text style={[styles.muted, { marginTop: 6, textAlign: 'center' }]}>{file.name} · {fileSizeLabel(file.size)}</Text>
+      </View>
+    ) : (
+      <Button title="File not available yet" icon="time-outline" variant="secondary" disabled />
+    );
   }
 
   return (

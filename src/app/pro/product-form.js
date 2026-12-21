@@ -5,6 +5,7 @@ import { Button, ChipGroup, Header, Input, Loading, ProductCover, Row, Screen, S
 import { useAuth } from '../../context/AuthContext';
 import { CATEGORIES, RESOURCE_TYPES, WORKSHOP_DURATIONS, WORKSHOP_FORMATS } from '../../data/marketplace';
 import { api, useApi, useInvalidate } from '../../api/hooks';
+import { fileSizeLabel, MAX_FILE_MB, openFile, pickAndUpload } from '../../api/files';
 import { colors } from '../../theme';
 import { comingSoon, notify } from '../../utils/alert';
 import { parseKey, todayKey } from '../../utils/date';
@@ -14,14 +15,14 @@ const MODES = [{ value: 'online', label: 'Online' }, { value: 'in-person', label
 
 const EMPTY = {
   category: 'workshop', title: '', subtitle: '', price: '', description: '',
-  resourceType: 'guide',
+  resourceType: 'guide', file: null, // { id, name, size } of the downloadable file
   format: 'live', date: '', time: '18:00', duration: 60, seats: '30', mode: 'online', location: '',
 };
 
 // Builds the stored row, keeping only the fields that apply to this kind of product.
 function toRow(form) {
   const base = { category: form.category, title: form.title.trim(), subtitle: form.subtitle.trim(), price: Number(form.price), description: form.description.trim() };
-  if (form.category === 'resource') return { ...base, resourceType: form.resourceType };
+  if (form.category === 'resource') return { ...base, resourceType: form.resourceType, fileId: form.file?.id ?? null };
   if (form.format === 'recorded') return { ...base, format: 'recorded', duration: form.duration };
   return {
     ...base, format: 'live', date: form.date, time: form.time, duration: form.duration, seats: parseInt(form.seats, 10),
@@ -33,6 +34,7 @@ function validate(form) {
   const price = Number(form.price);
   if (!form.title.trim()) return 'Please add a title.';
   if (form.price === '' || !Number.isFinite(price) || price < 0) return 'Please enter a valid price (0 for free).';
+  if (form.category === 'resource' && !form.file) return 'Please upload the file buyers will get.';
   if (form.category !== 'workshop' || form.format !== 'live') return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date) || isNaN(parseKey(form.date))) return 'Date must be YYYY-MM-DD.';
   if (form.date < todayKey()) return 'Date must be today or later.';
@@ -50,9 +52,23 @@ export default function ProductForm() {
   const [edited, setForm] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const p = existing.data;
   const form = edited ?? (p ? { ...EMPTY, ...p, subtitle: p.subtitle ?? '', location: p.location ?? '', price: String(p.price), seats: String(p.seats ?? EMPTY.seats) } : EMPTY);
   const set = (k) => (v) => setForm({ ...form, [k]: v });
+
+  const uploadFile = async () => {
+    setUploading(true);
+    setError('');
+    try {
+      const file = await pickAndUpload('product');
+      if (file) setForm({ ...form, file: { id: file.id, name: file.name, size: file.size } });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setUploading(false);
+    }
+  };
 
 
   const save = async () => {
@@ -133,7 +149,17 @@ export default function ProductForm() {
         <Button title="Upload recording (video)" icon="cloud-upload-outline" variant="outline" onPress={() => comingSoon('Video uploads')} />
       )}
       {!workshop && (
-        <Button title="Upload file (PDF, images)" icon="cloud-upload-outline" variant="outline" onPress={() => comingSoon('File uploads')} />
+        <View>
+          {form.file && (
+            <Row gap={8} style={{ marginBottom: 8 }}>
+              <Text style={[styles.body, { flex: 1, color: colors.primary }]} numberOfLines={1} onPress={() => openFile(form.file.id).catch((e) => setError(e.message))}>
+                {form.file.name}{form.file.size ? ` · ${fileSizeLabel(form.file.size)}` : ''}
+              </Text>
+            </Row>
+          )}
+          <Button title={form.file ? 'Replace file' : 'Upload file (PDF, images)'} icon="cloud-upload-outline" variant="outline" loading={uploading} onPress={uploadFile} />
+          <Text style={[styles.muted, { marginTop: 6 }]}>Up to {MAX_FILE_MB} MB. Buyers can open it from My Purchases.</Text>
+        </View>
       )}
 
       {!!error && <Text style={{ color: colors.danger, marginTop: 12 }}>{error}</Text>}
