@@ -77,7 +77,7 @@ export default function TherapistBooking() {
       footer={
         <View style={{ padding: 16, paddingBottom: 24, backgroundColor: colors.bg }}>
           <Button
-            title={time ? (reschedule ? `Reschedule to ${timeLabel(time)}` : `Continue · ${timeLabel(time)} · ${pro.price}`) : 'Select a time'}
+            title={time ? (reschedule ? `Reschedule to ${timeLabel(time)}` : `Continue · ${timeLabel(time)} · $${pro.price}`) : 'Select a time'}
             disabled={!time || !date}
             loading={busy}
             onPress={book}

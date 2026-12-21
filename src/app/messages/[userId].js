@@ -94,7 +94,7 @@ export default function Thread() {
             <Text style={[styles.muted, { textAlign: 'center', marginBottom: 8 }]}>You can reply once you have a session booked together.</Text>
           )}
           {thread.length === 0 && (
-            <Text style={[styles.muted, { textAlign: 'center', marginTop: 24 }]}>Say hello to {other.name.split(' ')[0]}.</Text>
+            <Text style={[styles.muted, { textAlign: 'center', marginTop: 24 }]}>Say hello to {other.name}.</Text>
           )}
           {thread.map((m, i) => {
             const mine = m.fromId === user.id;

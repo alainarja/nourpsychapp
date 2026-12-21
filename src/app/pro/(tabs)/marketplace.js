@@ -5,6 +5,7 @@ import { Pressable, Text, View } from 'react-native';
 import { api, useApi, useInvalidate } from '../../../api/hooks';
 import { money } from '../../../components/pro/money';
 import { PayBadge } from '../../../components/PayBadge';
+import { RecordPayment } from '../../../components/pro/RecordPayment';
 import { Badge, Button, Card, EmptyState, Header, ProductCover, QueryView, Row, Screen, Segmented, SectionTitle, StatCard, styles } from '../../../components/ui';
 import { isLive, isWorkshop, kindLabel, workshopWhen } from '../../../data/marketplace';
 import { colors } from '../../../theme';
@@ -118,7 +119,20 @@ export default function ProMarketplace() {
                 </View>
                 <Text style={{ fontWeight: '700', color: colors.primary }}>{o.price ? `$${o.price}` : 'Free'}</Text>
               </Row>
-              {o.price > 0 && <PayBadge pay={o.pay} style={{ marginTop: 6 }} />}
+              {o.price > 0 && <PayBadge pay={o.pay} due="still to receive" style={{ marginTop: 6 }} />}
+              <RecordPayment
+                outstanding={o.price > 0 ? o.pay?.outstanding : 0}
+                onSave={async (body) => {
+                  try {
+                    await api('POST', `/orders/${o.id}/payments`, body);
+                  } catch (e) {
+                    notify('Couldn’t record the payment', e.message);
+                    throw e;
+                  } finally {
+                    invalidate('/pro/sales', '/pro/earnings', '/pro/dashboard');
+                  }
+                }}
+              />
             </View>
           ))}
         </Card>

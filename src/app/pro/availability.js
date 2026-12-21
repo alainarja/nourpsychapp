@@ -50,7 +50,7 @@ export default function Availability() {
       <Card style={{ marginBottom: 12 }}>
         <Text style={styles.label}>Time zone · {timeZone}</Text>
         <Text style={styles.muted}>
-          Times below are in your device’s time zone. Once the backend is connected, clients in other time zones will see slots converted to their local time.
+          Clients see these times exactly as listed (Lebanon time). If you see clients abroad, agree on the time zone with them.
         </Text>
       </Card>
       {WEEKDAYS.map((day, i) => (

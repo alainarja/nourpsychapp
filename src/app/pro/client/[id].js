@@ -12,6 +12,8 @@ import { apptDateTime } from '../../../utils/sessions';
 import { colors } from '../../../theme';
 import { confirm, notify } from '../../../utils/alert';
 import { longDate, shortDate, timeLabel } from '../../../utils/date';
+import { PAY_LABEL, formatMoney, payTone } from '../../../components/receipts';
+import { RecordPayment } from '../../../components/pro/RecordPayment';
 
 const STATUS_TONE = { booked: 'primary', completed: 'success', cancelled: 'muted' };
 
@@ -42,7 +44,7 @@ export default function ClientRecord() {
     } catch (e) {
       notify('Couldn’t update', e.message);
     }
-    invalidate(path, '/pro/dashboard', '/pro/calendar', '/pro/clients', ...after);
+    invalidate(path, '/pro/dashboard', '/pro/calendar', '/pro/clients', '/pro/earnings', ...after);
   };
 
   const isPsychiatrist = user?.proType === 'psychiatrist';
@@ -129,6 +131,27 @@ export default function ClientRecord() {
               </View>
               <Badge label={a.status} tone={STATUS_TONE[a.status]} />
             </Row>
+            {a.status !== 'cancelled' && a.pay && (
+              <Row style={{ marginTop: 8, gap: 8, alignItems: 'center' }}>
+                <Badge label={a.pay.due === 0 ? 'Covered' : PAY_LABEL[a.pay.status]} tone={a.pay.due === 0 ? 'success' : payTone(a.pay.status)} />
+                {a.pay.outstanding > 0 && <Text style={styles.muted}>{formatMoney(a.pay.outstanding)} still to receive</Text>}
+              </Row>
+            )}
+            {a.status !== 'cancelled' && (
+              <RecordPayment
+                outstanding={a.pay?.outstanding}
+                onSave={async (body) => {
+                  try {
+                    await api('POST', `/appointments/${a.id}/payments`, body);
+                  } catch (e) {
+                    notify('Couldn’t record the payment', e.message);
+                    throw e;
+                  } finally {
+                    invalidate(path, '/pro/dashboard', '/pro/earnings');
+                  }
+                }}
+              />
+            )}
             {a.status === 'booked' && (
               <Row style={{ marginTop: 12 }}>
                 {!isPast && a.mode === 'online' && <Button small title="Join" icon="videocam-outline" style={{ flex: 1 }} onPress={() => router.push(`/call/${a.id}`)} />}

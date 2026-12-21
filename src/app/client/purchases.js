@@ -32,7 +32,7 @@ export default function Purchases() {
                   </View>
                   <Text style={{ fontWeight: '700', color: colors.primary }}>${o.price}</Text>
                 </Row>
-                {o.price > 0 && <PayBadge pay={o.pay} style={{ marginTop: 8 }} />}
+                {o.price > 0 && <PayBadge pay={o.pay} due="due · pay the seller by cash or transfer" style={{ marginTop: 8 }} />}
               </Card>
             );
           })}

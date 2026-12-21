@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Badge, Button, Card, Header, Input, Row, Screen, SectionTitle, styles } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
@@ -31,11 +31,38 @@ const STATUS_BADGE = {
 };
 
 export default function Verification() {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, signOut } = useAuth();
   const [docs, setDocs] = useState(user?.verificationDocs ?? []);
   const [license, setLicense] = useState(user?.license ?? '');
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const waiting = !!user && user.role === 'pro' && !user.verified;
+
+  // A therapist waiting for approval only has this screen: check for the decision now and then,
+  // and open the full app as soon as they're approved.
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const t = setInterval(() => refreshUser().catch(() => {}), 20_000);
+    return () => clearInterval(t);
+  }, [waiting, refreshUser]);
+  useEffect(() => {
+    if (user?.role === 'pro' && user.verified && !router.canGoBack()) router.replace('/pro');
+  }, [user]);
+
   if (!user) return null;
+
+  const checkStatus = async () => {
+    setChecking(true);
+    try {
+      const me = await refreshUser();
+      if (me.verified) router.replace('/pro');
+      else notify('Still under review', 'We’ll notify you as soon as the team has reviewed your documents.');
+    } catch (e) {
+      notify('Couldn’t check', e.message);
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const status = user.verificationStatus ?? 'not_submitted';
   const locked = status === 'pending' || status === 'approved';
@@ -66,7 +93,7 @@ export default function Verification() {
 
   return (
     <Screen>
-      <Header title="License verification" subtitle="Clients only see verified professionals." back />
+      <Header title="License verification" subtitle="Clients only see verified professionals." back={!waiting} />
 
       <Card style={{ marginBottom: 14 }}>
         <Row style={{ justifyContent: 'space-between', marginBottom: 14 }}>
@@ -150,7 +177,8 @@ export default function Verification() {
       {!locked && missing.length > 0 && (
         <Text style={[styles.muted, { marginTop: 8, textAlign: 'center' }]}>Still needed: {missing.map((m) => m.label).join(', ')}</Text>
       )}
-      {status === 'pending' && <Button variant="outline" title="Back to home" style={{ marginTop: 18 }} onPress={() => router.back()} />}
+      {status === 'pending' && <Button variant="outline" title="Check status" icon="refresh-outline" style={{ marginTop: 18 }} loading={checking} onPress={checkStatus} />}
+      {waiting && <Button variant="ghost" title="Sign out" style={{ marginTop: 10 }} onPress={async () => { await signOut(); router.replace('/welcome'); }} />}
     </Screen>
   );
 }

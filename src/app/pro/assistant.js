@@ -55,7 +55,7 @@ export default function Assistant() {
       <Card style={{ backgroundColor: colors.tanSoft, borderColor: colors.tanSoft, marginBottom: 6 }}>
         <Row style={{ alignItems: 'flex-start' }}>
           <Ionicons name="information-circle-outline" size={20} color={colors.tan} />
-          <Text style={[styles.body, { flex: 1, fontSize: 13 }]}>Offline drafting — real AI arrives with the backend. Always review before saving.</Text>
+          <Text style={[styles.body, { flex: 1, fontSize: 13 }]}>AI drafting is coming soon: this draft comes from a simple template. Always review before saving.</Text>
         </Row>
       </Card>
 
